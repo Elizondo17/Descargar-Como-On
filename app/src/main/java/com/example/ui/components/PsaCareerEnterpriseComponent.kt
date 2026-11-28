@@ -124,6 +124,13 @@ fun PsaCareerEnterpriseComponent(
             planState = planState
         )
     }
+    val funnel = remember(pricingConfig, activeCountry, planState) {
+        BusinessPresentationEngine.calculateRealisticFunnel(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            planState = planState
+        )
+    }
 
     var savedBannerVisible by remember { mutableStateOf(false) }
 
@@ -548,6 +555,16 @@ fun PsaCareerEnterpriseComponent(
                     )
                 }
 
+                // Selector de horas diarias (presets 2h, 4h, 6h, 8h + selector manual)
+                DailyHoursSelectorBlock(
+                    planState = planState,
+                    onPlanStateChange = { updated ->
+                        savedBannerVisible = false
+                        onPlanStateChange(updated)
+                    },
+                    showSyncButton = true
+                )
+
                 // Metas semanales ajustables con steppers accesibles >= 48dp
                 WeeklyGoalStepperRow(
                     label = "Demostraciones / semana",
@@ -742,6 +759,22 @@ fun PsaCareerEnterpriseComponent(
                     }
                 }
 
+                // Embudo realista (30 contactos -> 10 atienden -> 5 visitas -> 2 ventas) y ganancia según horas
+                RealisticFunnelCard(
+                    funnel = funnel,
+                    activeCountry = activeCountry,
+                    planState = planState
+                )
+
+                // Rutina diaria de estudio de purificadores y práctica de demos y llamadas
+                DailyStudyChecklistCard(
+                    planState = planState,
+                    onPlanStateChange = { updated ->
+                        savedBannerVisible = false
+                        onPlanStateChange(updated)
+                    }
+                )
+
                 if (savedBannerVisible) {
                     Surface(
                         color = EmeraldSuccess.copy(alpha = 0.16f),
@@ -826,7 +859,8 @@ fun PsaCareerEnterpriseComponent(
                                     planState = planState,
                                     summary = summary,
                                     activeCountry = activeCountry,
-                                    sellerName = sellerName
+                                    sellerName = sellerName,
+                                    funnel = funnel
                                 )
                                 val url = BusinessPresentationEngine.buildWhatsAppUrl(phone = "", message = text)
                                 runCatching {

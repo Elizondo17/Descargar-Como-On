@@ -160,6 +160,7 @@ fun PsaBusinessPresentationSection(
 
     fun updateWeeklyPlan(updated: WeeklyProspectingPlanState) {
         weeklyPlanState = updated
+        WeeklyProspectingPlanState.saveToPrefs(context, updated)
         sessionState = sessionState.copy(
             selectedCareerRank = updated.targetRank,
             weeklyPlanMode = updated.mode,

@@ -151,6 +151,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.components.ContactsPermissionRationaleDialog
 import com.example.ui.components.PhoneContactPickerDialog
+import com.example.ui.components.PsaAgendaPlannerAndAscensionCard
 import com.example.util.AgendaSearchScope
 import com.example.util.DeviceContactsHelper
 import com.example.util.PhoneContactEntry
@@ -158,6 +159,7 @@ import com.example.util.PsaAgendaSearchHelper
 import com.example.util.PsaCountryConfig
 import com.example.util.PsaCountryRegistry
 import com.example.util.PsaScheduleManager
+import com.example.util.WeeklyProspectingPlanState
 import java.util.Locale
 
 import com.example.AppTab
@@ -783,6 +785,13 @@ private fun PsaAgendaTabContent(
     var postSaleCycleMonths by remember { mutableIntStateOf(12) }
     var postSaleNotes by remember { mutableStateOf("") }
     var showUrgentPostSaleOnly by remember { mutableStateOf(false) }
+    val activeCountry by viewModel.activePsaCountry.collectAsState()
+    var weeklyPlanState by remember(context) {
+        mutableStateOf(WeeklyProspectingPlanState.loadFromPrefs(context))
+    }
+    val weeklyStats = remember(allVisits, pricingConfig.weeklyVisitsGoal) {
+        PsaScheduleManager.getWeeklyVisitsStats(allVisits, pricingConfig.weeklyVisitsGoal)
+    }
 
     val displayDatesByKey = remember(uniqueDates) {
         uniqueDates.toMap()
@@ -1014,7 +1023,6 @@ private fun PsaAgendaTabContent(
         } else {
         // 1. Meta Semanal de Citas & Insignias de Logro Card
         item {
-            val weeklyStats = PsaScheduleManager.getWeeklyVisitsStats(allVisits, pricingConfig.weeklyVisitsGoal)
             Card(
                 colors = CardDefaults.cardColors(containerColor = SlateCard),
                 border = BorderStroke(1.dp, PsaCyanPrimary.copy(alpha = 0.28f)),
@@ -1154,6 +1162,20 @@ private fun PsaAgendaTabContent(
                     }
                 }
             }
+        }
+
+        // 1b. Planificador diario, estudio y ascenso de categoría (módulo asociado activable)
+        item {
+            PsaAgendaPlannerAndAscensionCard(
+                pricingConfig = pricingConfig,
+                activeCountry = activeCountry,
+                bookedVisitsThisWeek = weeklyStats.bookedVisitsCount,
+                planState = weeklyPlanState,
+                onPlanStateChange = { updated ->
+                    weeklyPlanState = updated
+                    WeeklyProspectingPlanState.saveToPrefs(context, updated)
+                }
+            )
         }
 
         // Date selector horizontal chips

@@ -28,6 +28,7 @@ import com.example.data.model.PsaPricingConfig
 import com.example.data.model.SellerPerformanceStats
 import com.example.ui.components.DashboardAnalyticsChartsSection
 import com.example.ui.components.PhoneContactPickerDialog
+import com.example.ui.components.PsaAgendaPlannerAndAscensionCard
 import com.example.ui.components.PsaCareerEnterpriseComponent
 import com.example.ui.screens.psa.PsaBudgetTabContent
 import com.example.ui.screens.psa.PsaBusinessInvitesSection
@@ -42,6 +43,7 @@ import com.example.util.CashflowQuadrant
 import com.example.util.PhoneContactEntry
 import com.example.util.PresentationBlock
 import com.example.util.PsaCountryRegistry
+import com.example.util.ScalableGoalTier
 import com.example.util.WeeklyPlanMode
 import com.example.util.WeeklyProspectingPlanState
 import androidx.compose.runtime.getValue
@@ -686,5 +688,140 @@ class BusinessGrowthAndDashboardTest {
 
         composeTestRule.onNodeWithTag("biz_pres_wait_saved_banner").performScrollTo().assertIsDisplayed()
         assertTrue(savedFollowUp?.notes?.contains("Evaluará ingreso institucional PSA") == true)
+    }
+
+    @Test
+    fun `realistic 30-10-5-2 funnel calculates daily contacts by active days, hourly income, and ascension timeline`() {
+        val countryAr = PsaCountryRegistry.getByCode("AR")
+        val catalogAr = PsaCountryRegistry.defaultPricingForCountry("AR")
+
+        // Base 2 ventas/sem -> necesita 5 visitas -> 10 atienden -> 30 contactos = 6 contactos/día en 5 días
+        val twoClosesPlan = WeeklyProspectingPlanState(
+            demosPerWeek = 5,
+            closesPerWeek = 2,
+            activeDaysPerWeek = 5,
+            dailyHours = 2,
+            dailyStudyMinutes = 30
+        )
+        val funnel2h = BusinessPresentationEngine.calculateRealisticFunnel(catalogAr, countryAr, twoClosesPlan)
+        assertEquals(5, funnel2h.goalWeeklyVisitsNeeded)
+        assertEquals(10, funnel2h.goalWeeklyAnsweredNeeded)
+        assertEquals(30, funnel2h.goalWeeklyContactsNeeded)
+        assertEquals(6, funnel2h.goalDailyContactsNeeded)
+
+        val funnel8h = BusinessPresentationEngine.calculateRealisticFunnel(
+            catalogAr,
+            countryAr,
+            twoClosesPlan.copy(dailyHours = 8, activeDaysPerWeek = 6)
+        )
+        assertTrue(funnel8h.capacityMonthlyCloses > funnel2h.capacityMonthlyCloses)
+        assertTrue(funnel8h.realisticMonthlyTotalWithRankBonus > funnel2h.realisticMonthlyTotalWithRankBonus)
+
+        val baseAscension = BusinessPresentationEngine.calculateCategoryAscensionPlan(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            planState = WeeklyProspectingPlanState(
+                currentRank = CareerRankId.DJ,
+                targetRank = CareerRankId.CE,
+                dailyHours = 4,
+                scalableTier = ScalableGoalTier.BASE
+            )
+        )
+        val fastAscension = BusinessPresentationEngine.calculateCategoryAscensionPlan(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            planState = WeeklyProspectingPlanState(
+                currentRank = CareerRankId.DJ,
+                targetRank = CareerRankId.CE,
+                dailyHours = 8,
+                scalableTier = ScalableGoalTier.ACELERADO
+            )
+        )
+        assertEquals(3, baseAscension.steps.size)
+        assertTrue(fastAscension.estimatedMonths <= baseAscension.estimatedMonths)
+    }
+
+    @Test
+    fun `career enterprise component switches daily hours presets, updates study checklist, and displays realistic funnel`() {
+        val country = PsaCountryRegistry.defaultCountry()
+        val pricing = PsaCountryRegistry.defaultPricingForCountry(country.code)
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                var planState by remember {
+                    mutableStateOf(WeeklyProspectingPlanState.forMode(WeeklyPlanMode.HALF_TIME))
+                }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    PsaCareerEnterpriseComponent(
+                        pricingConfig = pricing,
+                        activeCountry = country,
+                        planState = planState,
+                        onPlanStateChange = { planState = it },
+                        onSavePlan = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("hours_preset_8").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hours_val_text").performScrollTo().assertTextEquals("8h")
+
+        composeTestRule.onNodeWithTag("realistic_funnel_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hourly_realistic_income").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("check_study_purifiers").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("check_practice_demo").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("check_practice_calls").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("study_checklist_progress_badge").performScrollTo().assertTextEquals("3/3 hoy")
+    }
+
+    @Test
+    fun `activatable Agenda planner toggles open, tracks daily contacts and study, and applies scalable ascension plan`() {
+        val country = PsaCountryRegistry.defaultCountry()
+        val pricing = PsaCountryRegistry.defaultPricingForCountry(country.code)
+        var latestState: WeeklyProspectingPlanState? = null
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                var planState by remember {
+                    mutableStateOf(WeeklyProspectingPlanState(agendaPlannerEnabled = false))
+                }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    PsaAgendaPlannerAndAscensionCard(
+                        pricingConfig = pricing,
+                        activeCountry = country,
+                        bookedVisitsThisWeek = 3,
+                        planState = planState,
+                        onPlanStateChange = {
+                            planState = it
+                            latestState = it
+                        }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_ascension_plan_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("agenda_planner_toggle_switch").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_daily_contacts_badge").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_ascension_plan_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_target_rank_CE").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("agenda_tier_ACELERADO").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_ascension_eta").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_apply_ascension_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(latestState?.agendaPlannerEnabled == true)
+        assertEquals(CareerRankId.CE, latestState?.targetRank)
+        assertEquals(ScalableGoalTier.ACELERADO, latestState?.scalableTier)
     }
 }

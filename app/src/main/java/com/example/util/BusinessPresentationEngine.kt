@@ -4,9 +4,12 @@ import android.content.Context
 import com.example.data.model.PsaPricingConfig
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class PresentationBlock(
@@ -190,6 +193,17 @@ data class CareerMilestoneAward(
     val monthlyRankIncome: Double
 )
 
+enum class ScalableGoalTier(
+    val label: String,
+    val subtitle: String,
+    val recommendedDailyHours: Int,
+    val paceMultiplier: Double
+) {
+    BASE("Base", "Constancia diaria (2h–4h)", 3, 1.0),
+    ENFOQUE("Enfoque", "Ritmo sostenido (4h–6h)", 5, 1.4),
+    ACELERADO("Acelerado", "Ascenso rápido (6h–8h+)", 8, 1.9)
+}
+
 data class WeeklyProspectingPlanState(
     val mode: WeeklyPlanMode = WeeklyPlanMode.HALF_TIME,
     val demosPerWeek: Int = WeeklyPlanMode.HALF_TIME.demosCount,
@@ -199,10 +213,46 @@ data class WeeklyProspectingPlanState(
     val activeDaysPerWeek: Int = 5,
     val selectedScheduleSlot: String = "Tarde (14:00 - 18:00)",
     val targetRank: CareerRankId = CareerRankId.DC,
-    val selectedReferencePurifierId: String = "senior4"
+    val selectedReferencePurifierId: String = "senior4",
+    val dailyHours: Int = 4,
+    val dailyStudyMinutes: Int = 30,
+    val studiedPurifiersToday: Boolean = false,
+    val practicedDemoToday: Boolean = false,
+    val practicedCallsToday: Boolean = false,
+    val studyChecklistDateKey: String = "",
+    val currentRank: CareerRankId = CareerRankId.DJ,
+    val scalableTier: ScalableGoalTier = ScalableGoalTier.BASE,
+    val agendaPlannerEnabled: Boolean = false
 ) {
     val totalWeeklyActions: Int
         get() = demosPerWeek + closesPerWeek + pnsPerWeek + followUpsPerWeek
+
+    val studyChecklistCompletedCount: Int
+        get() = listOf(studiedPurifiersToday, practicedDemoToday, practicedCallsToday).count { it }
+
+    fun withRealisticGoalsForHours(hours: Int = dailyHours): WeeklyProspectingPlanState {
+        val safeHours = hours.coerceIn(1, 10)
+        val safeDays = activeDaysPerWeek.coerceIn(1, 7)
+        val studyHrs = (dailyStudyMinutes.coerceIn(0, 120) / 60.0)
+        val netWeeklyHours = max(1.0, (safeHours - studyHrs) * safeDays)
+        // Base realista: 1 ciclo completo (30 contactos -> 10 atienden -> 5 visitas -> 2 ventas) = 10h netas de campo
+        val visitsCap = ((netWeeklyHours / 10.0) * 5.0).roundToInt().coerceIn(2, 30)
+        val closesCap = max(1, (visitsCap * 0.40).roundToInt()).coerceIn(1, 20)
+        val pnsCap = when {
+            safeHours >= 7 -> 5
+            safeHours >= 5 -> 3
+            safeHours >= 3 -> 2
+            else -> 1
+        }
+        return copy(
+            dailyHours = safeHours,
+            mode = if (safeHours >= 6) WeeklyPlanMode.FULL_TIME else WeeklyPlanMode.HALF_TIME,
+            demosPerWeek = visitsCap,
+            closesPerWeek = closesCap,
+            pnsPerWeek = pnsCap,
+            followUpsPerWeek = max(1, pnsCap)
+        )
+    }
 
     companion object {
         private const val PREFS_NAME = "psa_career_weekly_plan"
@@ -215,6 +265,18 @@ data class WeeklyProspectingPlanState(
         private const val KEY_SLOT = "slot"
         private const val KEY_TARGET_RANK = "target_rank"
         private const val KEY_PURIFIER_ID = "purifier_id"
+        private const val KEY_DAILY_HOURS = "daily_hours"
+        private const val KEY_DAILY_STUDY_MINS = "daily_study_mins"
+        private const val KEY_CHECK_PURIFIERS = "check_purifiers"
+        private const val KEY_CHECK_DEMO = "check_demo"
+        private const val KEY_CHECK_CALLS = "check_calls"
+        private const val KEY_CHECK_DATE = "check_date"
+        private const val KEY_CURRENT_RANK = "current_rank"
+        private const val KEY_SCALABLE_TIER = "scalable_tier"
+        private const val KEY_AGENDA_ENABLED = "agenda_planner_enabled"
+
+        fun todayDateKey(): String =
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
         fun forMode(
             mode: WeeklyPlanMode,
@@ -226,7 +288,8 @@ data class WeeklyProspectingPlanState(
                 closesPerWeek = mode.closesCount,
                 pnsPerWeek = mode.pnsCount,
                 followUpsPerWeek = mode.followUpsCount,
-                activeDaysPerWeek = if (mode == WeeklyPlanMode.FULL_TIME) 6 else 5
+                activeDaysPerWeek = if (mode == WeeklyPlanMode.FULL_TIME) 6 else 5,
+                dailyHours = if (mode == WeeklyPlanMode.FULL_TIME) 8 else 4
             )
         }
 
@@ -236,6 +299,14 @@ data class WeeklyProspectingPlanState(
             val mode = WeeklyPlanMode.entries.firstOrNull { it.name == modeName } ?: WeeklyPlanMode.HALF_TIME
             val rankCode = prefs.getString(KEY_TARGET_RANK, CareerRankId.DC.code)
             val rank = CareerRankId.entries.firstOrNull { it.code == rankCode } ?: CareerRankId.DC
+            val currentRankCode = prefs.getString(KEY_CURRENT_RANK, CareerRankId.DJ.code)
+            val curRank = CareerRankId.entries.firstOrNull { it.code == currentRankCode } ?: CareerRankId.DJ
+            val tierName = prefs.getString(KEY_SCALABLE_TIER, ScalableGoalTier.BASE.name)
+            val tier = ScalableGoalTier.entries.firstOrNull { it.name == tierName } ?: ScalableGoalTier.BASE
+            val defaultHours = if (mode == WeeklyPlanMode.FULL_TIME) 8 else 4
+            val today = todayDateKey()
+            val savedCheckDate = prefs.getString(KEY_CHECK_DATE, "") ?: ""
+            val isSameDay = savedCheckDate == today
             return WeeklyProspectingPlanState(
                 mode = mode,
                 demosPerWeek = prefs.getInt(KEY_DEMOS, mode.demosCount).coerceIn(0, 30),
@@ -245,11 +316,21 @@ data class WeeklyProspectingPlanState(
                 activeDaysPerWeek = prefs.getInt(KEY_DAYS, if (mode == WeeklyPlanMode.FULL_TIME) 6 else 5).coerceIn(1, 7),
                 selectedScheduleSlot = prefs.getString(KEY_SLOT, "Tarde (14:00 - 18:00)") ?: "Tarde (14:00 - 18:00)",
                 targetRank = rank,
-                selectedReferencePurifierId = prefs.getString(KEY_PURIFIER_ID, "senior4") ?: "senior4"
+                selectedReferencePurifierId = prefs.getString(KEY_PURIFIER_ID, "senior4") ?: "senior4",
+                dailyHours = prefs.getInt(KEY_DAILY_HOURS, defaultHours).coerceIn(1, 10),
+                dailyStudyMinutes = prefs.getInt(KEY_DAILY_STUDY_MINS, 30).coerceIn(10, 120),
+                studiedPurifiersToday = if (isSameDay) prefs.getBoolean(KEY_CHECK_PURIFIERS, false) else false,
+                practicedDemoToday = if (isSameDay) prefs.getBoolean(KEY_CHECK_DEMO, false) else false,
+                practicedCallsToday = if (isSameDay) prefs.getBoolean(KEY_CHECK_CALLS, false) else false,
+                studyChecklistDateKey = if (isSameDay) savedCheckDate else today,
+                currentRank = curRank,
+                scalableTier = tier,
+                agendaPlannerEnabled = prefs.getBoolean(KEY_AGENDA_ENABLED, false)
             )
         }
 
         fun saveToPrefs(context: Context, state: WeeklyProspectingPlanState) {
+            val dateToPersist = state.studyChecklistDateKey.ifBlank { todayDateKey() }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_MODE, state.mode.name)
@@ -261,6 +342,15 @@ data class WeeklyProspectingPlanState(
                 .putString(KEY_SLOT, state.selectedScheduleSlot)
                 .putString(KEY_TARGET_RANK, state.targetRank.code)
                 .putString(KEY_PURIFIER_ID, state.selectedReferencePurifierId)
+                .putInt(KEY_DAILY_HOURS, state.dailyHours.coerceIn(1, 10))
+                .putInt(KEY_DAILY_STUDY_MINS, state.dailyStudyMinutes.coerceIn(10, 120))
+                .putBoolean(KEY_CHECK_PURIFIERS, state.studiedPurifiersToday)
+                .putBoolean(KEY_CHECK_DEMO, state.practicedDemoToday)
+                .putBoolean(KEY_CHECK_CALLS, state.practicedCallsToday)
+                .putString(KEY_CHECK_DATE, dateToPersist)
+                .putString(KEY_CURRENT_RANK, state.currentRank.code)
+                .putString(KEY_SCALABLE_TIER, state.scalableTier.name)
+                .putBoolean(KEY_AGENDA_ENABLED, state.agendaPlannerEnabled)
                 .apply()
         }
     }
@@ -308,6 +398,57 @@ data class CategoryEarningsProjection(
     val totalMonthlyIncome: Double,
     val totalAnnualProjection: Double,
     val categoryRuleSummary: String
+)
+
+data class RealisticFunnelProjection(
+    val dailyHours: Int,
+    val activeDaysPerWeek: Int,
+    val dailyStudyMinutes: Int,
+    val weeklyTotalHours: Double,
+    val weeklyStudyHours: Double,
+    val weeklyNetFieldHours: Double,
+    val goalWeeklyCloses: Int,
+    val goalWeeklyVisitsNeeded: Int,
+    val goalWeeklyAnsweredNeeded: Int,
+    val goalWeeklyContactsNeeded: Int,
+    val goalDailyContactsNeeded: Int,
+    val goalDailyAnsweredExpected: Double,
+    val goalDailyVisitsExpected: Double,
+    val requiredWeeklyFieldHours: Double,
+    val capacityWeeklyContacts: Int,
+    val capacityDailyContacts: Int,
+    val capacityWeeklyAnswered: Int,
+    val capacityWeeklyVisits: Int,
+    val capacityWeeklyCloses: Int,
+    val capacityMonthlyCloses: Int,
+    val realisticMonthlyPersonalIncome: Double,
+    val realisticMonthlyTotalWithRankBonus: Double,
+    val realisticAnnualTotalWithRankBonus: Double,
+    val isGoalAlignedWithHours: Boolean,
+    val hoursGapNote: String
+)
+
+data class AscensionMilestoneStep(
+    val stepNumber: Int,
+    val title: String,
+    val metricLine: String,
+    val detail: String
+)
+
+data class CategoryAscensionPlan(
+    val currentRank: CareerRankId,
+    val targetRank: CareerRankId,
+    val scalableTier: ScalableGoalTier,
+    val estimatedWeeks: Int,
+    val estimatedMonths: Int,
+    val weeklyDemosNeeded: Int,
+    val weeklyClosesTarget: Int,
+    val dailyContactsNeeded: Int,
+    val weeklyPnsNeeded: Int,
+    val weeklyFollowUpsNeeded: Int,
+    val projectedMonthlyIncomeAtTarget: Double,
+    val targetAwardAmount: Double,
+    val steps: List<AscensionMilestoneStep>
 )
 
 data class PresentationSlideSpec(
@@ -910,11 +1051,206 @@ object BusinessPresentationEngine {
         }
     }
 
+    fun calculateRealisticFunnel(
+        pricingConfig: PsaPricingConfig,
+        activeCountry: PsaCountryConfig,
+        planState: WeeklyProspectingPlanState
+    ): RealisticFunnelProjection {
+        val safeHours = planState.dailyHours.coerceIn(1, 10)
+        val safeDays = planState.activeDaysPerWeek.coerceIn(1, 7)
+        val safeStudyMins = planState.dailyStudyMinutes.coerceIn(10, 120)
+
+        val weeklyTotalHours = safeHours.toDouble() * safeDays
+        val weeklyStudyHours = (safeStudyMins.toDouble() * safeDays) / 60.0
+        val weeklyNetFieldHours = max(1.0, weeklyTotalHours - weeklyStudyHours)
+
+        // Embudo realista PSA (30 contactos -> 10 atienden -> 5 aceptan visita -> 2 ventas, 40% optimista sobre visitas)
+        val goalCloses = planState.closesPerWeek.coerceAtLeast(1)
+        val visitsNeeded = max(
+            planState.demosPerWeek,
+            ceil(goalCloses / 0.40).toInt()
+        )
+        val answeredNeeded = visitsNeeded * 2
+        val contactsNeeded = answeredNeeded * 3
+
+        val dailyContactsNeeded = ceil(contactsNeeded.toDouble() / safeDays).toInt()
+        val dailyAnsweredExpected = answeredNeeded.toDouble() / safeDays
+        val dailyVisitsExpected = visitsNeeded.toDouble() / safeDays
+
+        // Tiempo operativo realista: 1.5h por visita/demo + ~2 min por contacto/llamada/seguimiento
+        val requiredFieldHours = (visitsNeeded * 1.5) + (contactsNeeded * (2.0 / 60.0))
+
+        // Capacidad real segun horas netas de campo: 1 ciclo completo (30 contactos, 5 visitas, 2 cierres) = ~10h netas
+        val cyclesPerWeek = weeklyNetFieldHours / 10.0
+        val capacityWeeklyContacts = max(5, (cyclesPerWeek * 30.0).roundToInt())
+        val capacityDailyContacts = max(1, ceil(capacityWeeklyContacts.toDouble() / safeDays).toInt())
+        val capacityWeeklyAnswered = max(2, (cyclesPerWeek * 10.0).roundToInt())
+        val capacityWeeklyVisits = max(1, (cyclesPerWeek * 5.0).roundToInt())
+        val capacityWeeklyCloses = max(1, (capacityWeeklyVisits * 0.40).roundToInt())
+        val capacityMonthlyCloses = capacityWeeklyCloses * 4
+
+        val catEarnings = calculateCategoryEarnings(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            rank = planState.targetRank,
+            referencePurifierId = planState.selectedReferencePurifierId,
+            monthlyPersonalUnits = capacityMonthlyCloses
+        )
+
+        val isAligned = requiredFieldHours <= (weeklyNetFieldHours + 1.5)
+        val hoursGapNote = if (isAligned) {
+            "Tu meta de $goalCloses ventas/sem ($visitsNeeded visitas y $dailyContactsNeeded contactos/día) encaja en tus ${safeHours}h diarias descontando ${safeStudyMins}m/día de estudio y práctica."
+        } else {
+            val recommendedDailyHrs = ceil((requiredFieldHours + weeklyStudyHours) / safeDays).toInt().coerceAtMost(10)
+            "Para $goalCloses ventas/sem al 40% de cierre necesitas ~$visitsNeeded visitas ($dailyContactsNeeded contactos/día ≈ ${"%.1f".format(requiredFieldHours)}h netas). Sube a ~${recommendedDailyHrs}h/día o ajusta la meta a tus ${safeHours}h (${capacityWeeklyCloses} venta/sem realista)."
+        }
+
+        return RealisticFunnelProjection(
+            dailyHours = safeHours,
+            activeDaysPerWeek = safeDays,
+            dailyStudyMinutes = safeStudyMins,
+            weeklyTotalHours = weeklyTotalHours,
+            weeklyStudyHours = weeklyStudyHours,
+            weeklyNetFieldHours = weeklyNetFieldHours,
+            goalWeeklyCloses = goalCloses,
+            goalWeeklyVisitsNeeded = visitsNeeded,
+            goalWeeklyAnsweredNeeded = answeredNeeded,
+            goalWeeklyContactsNeeded = contactsNeeded,
+            goalDailyContactsNeeded = dailyContactsNeeded,
+            goalDailyAnsweredExpected = dailyAnsweredExpected,
+            goalDailyVisitsExpected = dailyVisitsExpected,
+            requiredWeeklyFieldHours = requiredFieldHours,
+            capacityWeeklyContacts = capacityWeeklyContacts,
+            capacityDailyContacts = capacityDailyContacts,
+            capacityWeeklyAnswered = capacityWeeklyAnswered,
+            capacityWeeklyVisits = capacityWeeklyVisits,
+            capacityWeeklyCloses = capacityWeeklyCloses,
+            capacityMonthlyCloses = capacityMonthlyCloses,
+            realisticMonthlyPersonalIncome = catEarnings.directMonthlyEarnings,
+            realisticMonthlyTotalWithRankBonus = catEarnings.totalMonthlyIncome,
+            realisticAnnualTotalWithRankBonus = catEarnings.totalAnnualProjection,
+            isGoalAlignedWithHours = isAligned,
+            hoursGapNote = hoursGapNote
+        )
+    }
+
+    fun calculateCategoryAscensionPlan(
+        pricingConfig: PsaPricingConfig,
+        activeCountry: PsaCountryConfig,
+        planState: WeeklyProspectingPlanState
+    ): CategoryAscensionPlan {
+        val orderedRanks = CareerRankId.entries
+        val currentIdx = orderedRanks.indexOf(planState.currentRank).coerceAtLeast(0)
+        val rawTargetIdx = orderedRanks.indexOf(planState.targetRank).coerceAtLeast(0)
+        val effectiveTargetIdx = if (rawTargetIdx > currentIdx) {
+            rawTargetIdx
+        } else {
+            (currentIdx + 1).coerceAtMost(orderedRanks.lastIndex)
+        }
+        val effectiveCurrent = orderedRanks[currentIdx]
+        val effectiveTarget = orderedRanks[effectiveTargetIdx]
+
+        val funnel = calculateRealisticFunnel(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            planState = planState.copy(targetRank = effectiveTarget)
+        )
+        val summary = calculateCareerEnterpriseSummary(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            planState = planState.copy(targetRank = effectiveTarget)
+        )
+
+        val currentWeight = when (effectiveCurrent) {
+            CareerRankId.DJ -> 0.0
+            CareerRankId.D -> 6.0
+            CareerRankId.DC -> 24.0
+            CareerRankId.CE -> 54.0
+            CareerRankId.LE -> 110.0
+            CareerRankId.LJ -> 185.0
+            CareerRankId.EM -> 300.0
+        }
+        val targetWeight = when (effectiveTarget) {
+            CareerRankId.DJ -> 1.0
+            CareerRankId.D -> 6.0
+            CareerRankId.DC -> 24.0
+            CareerRankId.CE -> 54.0
+            CareerRankId.LE -> 110.0
+            CareerRankId.LJ -> 185.0
+            CareerRankId.EM -> 300.0
+        }
+        val gapWeight = max(2.0, targetWeight - currentWeight)
+
+        val baseWeeklyCloses = max(1, (funnel.capacityWeeklyCloses * planState.scalableTier.paceMultiplier).roundToInt().coerceAtMost(14))
+        val weeklyDemosNeeded = max(3, ceil(baseWeeklyCloses / 0.40).toInt())
+        val dailyContactsNeeded = max(
+            3,
+            ceil((weeklyDemosNeeded * 2 * 3).toDouble() / planState.activeDaysPerWeek.coerceIn(1, 7)).toInt()
+        )
+        val weeklyPnsNeeded = max(planState.pnsPerWeek, (2 * planState.scalableTier.paceMultiplier).roundToInt())
+        val weeklyFollowUpsNeeded = max(planState.followUpsPerWeek, weeklyPnsNeeded)
+
+        // Impulso realista combinando actividad horaria + formacion diaria + escala elegida
+        val studyFactor = if (planState.dailyStudyMinutes >= 30) 1.08 else 1.0
+        val effectivePace = max(
+            0.7,
+            ((weeklyPnsNeeded * 1.25) + (weeklyFollowUpsNeeded * 0.6) + (baseWeeklyCloses * 0.45) + (weeklyDemosNeeded * 0.12)) * studyFactor
+        )
+        val estimatedWeeks = ceil(gapWeight / effectivePace).toInt().coerceIn(2, 240)
+        val estimatedMonths = ceil(estimatedWeeks / 4.0).toInt().coerceIn(1, 60)
+
+        val targetCatEarnings = calculateCategoryEarnings(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            rank = effectiveTarget,
+            referencePurifierId = planState.selectedReferencePurifierId,
+            monthlyPersonalUnits = baseWeeklyCloses * 4
+        )
+
+        val steps = listOf(
+            AscensionMilestoneStep(
+                stepNumber = 1,
+                title = "Escalón 1 • Ritmo Diario de Prospección",
+                metricLine = "$dailyContactsNeeded contactos/día → $weeklyDemosNeeded visitas/sem",
+                detail = "Sostiene ~$baseWeeklyCloses ventas/sem al 40% de cierre con ${planState.dailyHours}h/día (${planState.activeDaysPerWeek} días/sem) + ${planState.dailyStudyMinutes}m/día de estudio."
+            ),
+            AscensionMilestoneStep(
+                stepNumber = 2,
+                title = "Escalón 2 • Desarrollo de Equipo (${effectiveTarget.code})",
+                metricLine = "$weeklyPnsNeeded PNs/sem + $weeklyFollowUpsNeeded seguimientos/sem",
+                detail = "Construye la estructura requerida para ${effectiveTarget.title} (${effectiveTarget.teamSizeLabel})."
+            ),
+            AscensionMilestoneStep(
+                stepNumber = 3,
+                title = "Escalón 3 • Calificación y Premio ${effectiveTarget.code}",
+                metricLine = "${summary.targetAward.pbPoints} PB • Plazo estimado ~$estimatedMonths ${if (estimatedMonths == 1) "mes" else "meses"}",
+                detail = "Combina venta directa calificada y bono de red al consolidar ${effectiveTarget.title}."
+            )
+        )
+
+        return CategoryAscensionPlan(
+            currentRank = effectiveCurrent,
+            targetRank = effectiveTarget,
+            scalableTier = planState.scalableTier,
+            estimatedWeeks = estimatedWeeks,
+            estimatedMonths = estimatedMonths,
+            weeklyDemosNeeded = weeklyDemosNeeded,
+            weeklyClosesTarget = baseWeeklyCloses,
+            dailyContactsNeeded = dailyContactsNeeded,
+            weeklyPnsNeeded = weeklyPnsNeeded,
+            weeklyFollowUpsNeeded = weeklyFollowUpsNeeded,
+            projectedMonthlyIncomeAtTarget = targetCatEarnings.totalMonthlyIncome,
+            targetAwardAmount = summary.targetAward.calculatedAmount,
+            steps = steps
+        )
+    }
+
     fun buildWeeklyPlanWhatsAppMessage(
         planState: WeeklyProspectingPlanState,
         summary: CareerEnterpriseSummary,
         activeCountry: PsaCountryConfig,
-        sellerName: String = ""
+        sellerName: String = "",
+        funnel: RealisticFunnelProjection? = null
     ): String {
         val currency = { amount: Double -> PsaCountryRegistry.formatCurrency(amount, activeCountry) }
         val signature = sellerName.trim().ifBlank { "Mi Plan PSA" }
@@ -924,16 +1260,24 @@ object BusinessPresentationEngine {
             append("🏆 *Categoría objetivo:* ${planState.targetRank.code.uppercase(Locale.ROOT)} - ${planState.targetRank.title}\n")
             append("🎯 *Premio objetivo:* ${summary.targetAward.awardTitle} (${currency(summary.targetAward.calculatedAmount)})\n")
             append("💧 *Equipo de referencia:* ${summary.referencePurifierName} (${currency(summary.referenceUnitPrice)})\n\n")
-            append("🗓️ *Modalidad:* ${planState.mode.label}\n")
-            append("• Días activos: ${planState.activeDaysPerWeek} días/semana\n")
+            append("🗓️ *Dedicación y Rutina Diaria:*\n")
+            append("• Modalidad: ${planState.mode.label} (${planState.dailyHours}h/día • ${planState.activeDaysPerWeek} días/sem)\n")
+            append("• Estudio y práctica diaria: ${planState.dailyStudyMinutes} min/día (purificadores, demos y llamadas)\n")
             append("• Franja horaria: ${planState.selectedScheduleSlot}\n\n")
-            append("📋 *Metas semanales:*\n")
+            append("📋 *Metas semanales y Embudo Realista (30→10→5→2):*\n")
+            if (funnel != null) {
+                append("• Contactos/llamadas diarios necesarios: ${funnel.goalDailyContactsNeeded}/día (${funnel.goalWeeklyContactsNeeded}/sem)\n")
+                append("• Visitas/Demos necesarias (40% cierre): ${funnel.goalWeeklyVisitsNeeded}/sem\n")
+            }
             append("• Demostraciones: ${planState.demosPerWeek}\n")
             append("• Cierres: ${planState.closesPerWeek}\n")
             append("• Presentaciones del Negocio (PN): ${planState.pnsPerWeek}\n")
             append("• Seguimientos: ${planState.followUpsPerWeek}\n")
             append("• Total acciones semanales: ${summary.weeklyTotalActions}\n\n")
             append("💰 *Proyección estimada:*\n")
+            if (funnel != null) {
+                append("• Ingreso mensual realista según ${planState.dailyHours}h/día: ${currency(funnel.realisticMonthlyTotalWithRankBonus)}\n")
+            }
             append("• Ingreso mensual personal: ${currency(summary.projectedMonthlyPersonalIncome)}\n")
             append("• Ingreso mensual por categoría (${planState.targetRank.code}): ${currency(summary.targetAward.monthlyRankIncome)}\n")
             append("• Tiempo estimado a la meta: ~${summary.estimatedMonthsToTargetRank} ${if (summary.estimatedMonthsToTargetRank == 1) "mes" else "meses"}\n\n")

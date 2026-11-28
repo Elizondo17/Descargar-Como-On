@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -55,8 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +80,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.BusinessPresentationEngine
+import com.example.util.CareerEnterpriseSummary
 import com.example.util.CareerRankId
 import com.example.util.PsaCountryConfig
 import com.example.util.PsaCountryRegistry
@@ -97,8 +104,13 @@ fun PsaCareerEnterpriseComponent(
     planState: WeeklyProspectingPlanState,
     onPlanStateChange: (WeeklyProspectingPlanState) -> Unit,
     onSavePlan: (WeeklyProspectingPlanState) -> Unit = {},
+    sellerName: String = "",
+    onSharePlanWhatsApp: ((WeeklyProspectingPlanState, CareerEnterpriseSummary) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
     val currencyFormat = remember(activeCountry.code) {
         PsaCountryRegistry.currencyNumberFormat(activeCountry)
     }
@@ -755,47 +767,89 @@ fun PsaCareerEnterpriseComponent(
                     }
                 }
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            savedBannerVisible = false
-                            onPlanStateChange(
-                                WeeklyProspectingPlanState.forMode(
-                                    mode = planState.mode,
-                                    preserving = planState
-                                )
-                            )
-                        },
-                        border = BorderStroke(1.dp, SlateCardBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_reset_weekly_goals")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Metas oficiales", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(
+                            onClick = {
+                                savedBannerVisible = false
+                                onPlanStateChange(
+                                    WeeklyProspectingPlanState.forMode(
+                                        mode = planState.mode,
+                                        preserving = planState
+                                    )
+                                )
+                            },
+                            border = BorderStroke(1.dp, SlateCardBorder),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_reset_weekly_goals")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Metas oficiales", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Button(
+                            onClick = {
+                                savedBannerVisible = true
+                                onSavePlan(planState)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = PsaCyanPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_save_weekly_plan")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, tint = SlateBackground, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Guardar Plan", color = SlateBackground, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
                     }
 
                     Button(
                         onClick = {
                             savedBannerVisible = true
                             onSavePlan(planState)
+                            if (onSharePlanWhatsApp != null) {
+                                onSharePlanWhatsApp(planState, summary)
+                            } else {
+                                val text = BusinessPresentationEngine.buildWeeklyPlanWhatsAppMessage(
+                                    planState = planState,
+                                    summary = summary,
+                                    activeCountry = activeCountry,
+                                    sellerName = sellerName
+                                )
+                                val url = BusinessPresentationEngine.buildWhatsAppUrl(phone = "", message = text)
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    clipboardManager.setText(AnnotatedString(text))
+                                    Toast.makeText(context, "Plan guardado y copiado para WhatsApp", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = PsaCyanPrimary),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .weight(1.15f)
+                            .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .testTag("btn_save_weekly_plan")
+                            .testTag("btn_share_weekly_plan_whatsapp")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, tint = SlateBackground, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar Plan", color = SlateBackground, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = SlateBackground, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Guardar y Compartir Plan por WhatsApp", color = SlateBackground, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }

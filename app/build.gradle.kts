@@ -10,6 +10,17 @@ plugins {
   alias(libs.plugins.firebase.appdistribution)
 }
 
+val resolvedVersionCode = (project.findProperty("appVersionCode") as? String
+    ?: System.getenv("APP_VERSION_CODE"))
+    ?.trim()
+    ?.toIntOrNull()
+    ?: 4
+val resolvedVersionName = (project.findProperty("appVersionName") as? String
+    ?: System.getenv("APP_VERSION_NAME"))
+    ?.trim()
+    ?.takeIf { it.isNotBlank() }
+    ?: "1.3.0"
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -18,8 +29,8 @@ android {
     applicationId = "com.aistudio.applet.wawpuu"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -58,7 +69,7 @@ android {
       firebaseAppDistribution {
         artifactType = "APK"
         groups = "vendedores-psa"
-        releaseNotes = "Como On PSA v1.2 (Compilación 3): Firebase App Distribution automático, verificación de actualizaciones y mejoras comerciales."
+        releaseNotes = "Como On PSA v${resolvedVersionName} (Compilación ${resolvedVersionCode}): Novedades comerciales y mejoras de estabilidad."
       }
     }
   }

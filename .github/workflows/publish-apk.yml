@@ -5,7 +5,24 @@ on:
     branches:
       - main
       - master
+    tags:
+      - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      bump_type:
+        description: "Cómo avanzar la versión (patch: 1.3.x | minor: 1.4.0 | exact: manual)"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - exact
+      custom_version:
+        description: "Versión exacta si elegiste 'exact' (ej: 1.4.0)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -18,14 +35,39 @@ concurrency:
 
 jobs:
   build-and-publish:
-    name: Compilar APK Oficial y Publicar Gratis
+    name: Compilar APK Oficial y Publicar Historial
     runs-on: ubuntu-latest
     env:
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
     steps:
-      - name: Descargar repositorio
+      - name: Descargar repositorio completo e historial de tags
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolver siguiente versión (1.3.x -> 1.4.x) y versionCode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force >/dev/null 2>&1 || true
+          HIGHEST_CODE=0
+          if command -v gh >/dev/null 2>&1; then
+            HIGHEST_CODE=$(gh release list --repo "${{ github.repository }}" --limit 50 --json name --jq '.[].name' 2>/dev/null \
+              | grep -oE 'Comp\. [0-9]+' \
+              | grep -oE '[0-9]+' \
+              | sort -n \
+              | tail -n 1 || echo 0)
+          fi
+          HIGHEST_CODE=${HIGHEST_CODE:-0}
+          python3 .github/scripts/resolve_version.py \
+            --event-name "${{ github.event_name }}" \
+            --ref-type "${{ github.ref_type }}" \
+            --ref-name "${{ github.ref_name }}" \
+            --bump-type "${{ github.event.inputs.bump_type || 'patch' }}" \
+            --custom-version "${{ github.event.inputs.custom_version || '' }}" \
+            --highest-known-code "${HIGHEST_CODE}"
 
       - name: Configurar Java 21 y caché Gradle
         uses: actions/setup-java@v5
@@ -61,14 +103,15 @@ jobs:
           fi
           chmod +x gradlew
 
-
-
-      - name: Compilar APK Oficial (ComoOn-PSA.apk)
+      - name: Compilar APK Oficial (ComoOn-PSA.apk v${{ env.APP_VERSION_NAME }})
         run: |
           if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug \
+            -PappVersionCode="${{ env.APP_VERSION_CODE }}" \
+            -PappVersionName="${{ env.APP_VERSION_NAME }}" \
+            --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ComoOn-PSA.apk
           SHA256=$(sha256sum ComoOn-PSA.apk | awk '{print $1}')
           BYTES=$(stat -c "%s" ComoOn-PSA.apk)
@@ -76,17 +119,20 @@ jobs:
           echo "APK_SHA256=$SHA256" >> $GITHUB_ENV
           echo "APK_SIZE_MB=$SIZE_MB" >> $GITHUB_ENV
 
-      - name: Publicar descarga directa permanente en GitHub Releases
+      - name: Publicar Release versionado con historial y changelog automático
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Como On PSA — Última Versión
+          tag_name: ${{ env.APP_RELEASE_TAG }}
+          name: Como On PSA v${{ env.APP_VERSION_NAME }} (Comp. ${{ env.APP_VERSION_CODE }})
+          generate_release_notes: true
           body: |
-            Instalador oficial de **Como On PSA** para Android.
+            Instalador oficial de **Como On PSA** para Android (`${{ env.APP_RELEASE_TAG }}` • Compilación `${{ env.APP_VERSION_CODE }}`).
 
+            - **Versión:** `v${{ env.APP_VERSION_NAME }}` (`versionCode: ${{ env.APP_VERSION_CODE }}`)
             - **Archivo:** `ComoOn-PSA.apk` (${{ env.APK_SIZE_MB }} MB)
             - **SHA-256:** `${{ env.APK_SHA256 }}`
             - **Ingreso:** Abrir la app y pulsar **Continuar con Google** con tu correo Gmail habilitado.
+            - **Aviso de Play Protect:** Al instalarse de forma directa fuera de Google Play Store, Android puede pedir analizar la app antes de instalar; pulsa **Enviar / Analizar** o **Instalar de todas formas**.
           files: |
             ComoOn-PSA.apk
           prerelease: false
@@ -100,7 +146,7 @@ jobs:
           appId: "1:846269182252:android:258683973aa94bc4c67c89"
           serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           groups: "vendedores-psa"
-          releaseNotes: "Como On PSA — Nueva compilación automática (${{ env.APK_SIZE_MB }} MB • SHA-256 ${{ env.APK_SHA256 }})."
+          releaseNotes: "Como On PSA v${{ env.APP_VERSION_NAME }} (Comp. ${{ env.APP_VERSION_CODE }} • ${{ env.APK_SIZE_MB }} MB • SHA-256 ${{ env.APK_SHA256 }})."
           file: ComoOn-PSA.apk
 
       - name: Preparar web pública para GitHub Pages
@@ -113,6 +159,8 @@ jobs:
           sed -i "s|__APK_SIZE_MB__|${{ env.APK_SIZE_MB }}|g" _site_dist/index.html
           sed -i "s|__APK_SHA256__|${{ env.APK_SHA256 }}|g" _site_dist/index.html
           sed -i "s|__RELEASE_APK_URL__|${RELEASE_APK_URL}|g" _site_dist/index.html
+          sed -i "s|Versión PSA 1\.3\.0 (Comp\. 4)|Versión PSA ${{ env.APP_VERSION_NAME }} (Comp. ${{ env.APP_VERSION_CODE }})|g" _site_dist/index.html
+          sed -i "s|Como On PSA v1\.3\.0|Como On PSA v${{ env.APP_VERSION_NAME }}|g" _site_dist/index.html
           sed -i "s|31.6 MB|${{ env.APK_SIZE_MB }} MB|g" _site_dist/index.html
           sed -i "s|e7e3941dc3efd2f4c067206cb427a1debdbf67d3b4eb60ea38c908fe5f69a1a2|${{ env.APK_SHA256 }}|g" _site_dist/index.html
 

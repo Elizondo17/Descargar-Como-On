@@ -21,18 +21,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -40,17 +36,17 @@ import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Shower
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -74,10 +70,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.PsaHomeVisit
 import com.example.data.model.PsaPricingConfig
 import com.example.ui.theme.AmberDelay
@@ -85,12 +80,14 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalIsLargeFontMode
 import com.example.ui.theme.PsaCyanGlow
 import com.example.ui.theme.PsaCyanPrimary
+import com.example.ui.theme.PurpleNeon
 import com.example.ui.theme.RoseError
 import com.example.ui.theme.SlateBackground
 import com.example.ui.theme.SlateCardBorder
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.BusinessPresentationEngine
 import com.example.util.DemoBudgetPaymentMode
 import com.example.util.DemoCartLineDetail
 import com.example.util.DemoCartSelection
@@ -175,15 +172,12 @@ private data class WaterTypeComparison(
 fun PsaClientDemoSection(
     pricingConfig: PsaPricingConfig,
     activeCountry: PsaCountryConfig,
-    isFullscreenPresentation: Boolean = false,
     initialWaterSource: DemoWaterSource = DemoWaterSource.AGUA_CORRIENTE,
     onWaterSourceChange: ((DemoWaterSource) -> Unit)? = null,
     initialTapCart: Map<String, Int> = mapOf("senior4" to 1),
     onTapCartChange: ((Map<String, Int>) -> Unit)? = null,
     initialWellCart: Map<String, Int> = mapOf("rotech" to 1),
     onWellCartChange: ((Map<String, Int>) -> Unit)? = null,
-    onOpenFullscreen: (() -> Unit)? = null,
-    onCloseFullscreen: (() -> Unit)? = null,
     onRequestCartBudget: (List<DemoCartSelection>, DemoBudgetPaymentMode) -> Unit = { _, _ -> },
     activeVisit: PsaHomeVisit? = null,
     onClearActiveVisit: (() -> Unit)? = null,
@@ -427,8 +421,8 @@ fun PsaClientDemoSection(
         modifier = modifier
             .fillMaxSize()
             .background(SlateBackground)
-            .let { if (isFullscreenPresentation) it.statusBarsPadding().navigationBarsPadding() else it }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("psa_client_demo_lazy_list"),
         verticalArrangement = Arrangement.spacedBy(cardSpacing)
     ) {
         // --- ENCABEZADO + SWITCH AGUA CORRIENTE / AGUA DE POZO + SELECTOR DE MÓDULOS ---
@@ -443,44 +437,7 @@ fun PsaClientDemoSection(
                     modifier = Modifier.padding(cardPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (isLargeFont && !isFullscreenPresentation) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DemoHeaderText(isFullscreenPresentation, waterSource)
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                DemoHeaderActionButton(
-                                    isFullscreenPresentation = isFullscreenPresentation,
-                                    onOpenFullscreen = onOpenFullscreen,
-                                    onCloseFullscreen = onCloseFullscreen,
-                                    fullWidth = true
-                                )
-                            }
-                        }
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(modifier = Modifier.padding(top = 6.dp)) {
-                                DemoHeaderText(isFullscreenPresentation, waterSource)
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                DemoHeaderActionButton(
-                                    isFullscreenPresentation = isFullscreenPresentation,
-                                    onOpenFullscreen = onOpenFullscreen,
-                                    onCloseFullscreen = onCloseFullscreen,
-                                    fullWidth = false
-                                )
-                            }
-                        }
-                    }
+                    DemoHeaderText(waterSource)
 
                     // Switch superior Agua Corriente / Agua de Pozo
                     Row(
@@ -1365,6 +1322,10 @@ fun PsaClientDemoSection(
                 }
 
                 item {
+                    SharedInteractiveAvalesCard(cardPadding = cardPadding)
+                }
+
+                item {
                     DemoSharedCard(
                         icon = Icons.Default.VerifiedUser,
                         title = "8B. Equipos Recomendados PSA",
@@ -1471,56 +1432,104 @@ fun PsaClientDemoSection(
 }
 
 @Composable
-private fun DemoHeaderText(isFullscreenPresentation: Boolean, waterSource: DemoWaterSource) {
+private fun DemoHeaderText(waterSource: DemoWaterSource) {
     Text(
-        text = if (isFullscreenPresentation) {
-            "Presentación PSA • ${waterSource.label}"
-        } else {
-            "Demostración • ${waterSource.label}"
-        },
+        text = "Demostración • ${waterSource.label}",
         color = PsaCyanGlow,
         style = MaterialTheme.typography.titleMedium
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DemoHeaderActionButton(
-    isFullscreenPresentation: Boolean,
-    onOpenFullscreen: (() -> Unit)?,
-    onCloseFullscreen: (() -> Unit)?,
-    fullWidth: Boolean
-) {
-    if (isFullscreenPresentation && onCloseFullscreen != null) {
-        IconButton(
-            onClick = onCloseFullscreen,
+internal fun SharedInteractiveAvalesCard(cardPadding: Dp) {
+    val certificationsWithBCorp = remember {
+        BusinessPresentationEngine.certificationsList + listOf(
+            "Empresa B Certificada" to "Puntaje 107,6 superando ampliamente el mínimo requerido • Reconocida en Best for the World 2022 Comunidad (Top 5% mundial de impacto positivo)."
+        )
+    }
+    var selectedCertIdx by remember { mutableIntStateOf(0) }
+    val activeCert = certificationsWithBCorp.getOrElse(selectedCertIdx) { certificationsWithBCorp.first() }
+    val isBCorp = activeCert.first.contains("Empresa B", ignoreCase = true)
+    val accent = if (isBCorp) PurpleNeon else EmeraldSuccess
+
+    DemoSharedCard(
+        icon = Icons.Default.Verified,
+        title = "Avales, Certificaciones y Respaldo PSA",
+        accent = EmeraldSuccess,
+        padding = cardPadding
+    ) {
+        Column(
             modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(RoseError.copy(alpha = 0.14f))
-                .border(1.dp, RoseError.copy(alpha = 0.55f), CircleShape)
-                .testTag("demo_exit_fullscreen_btn")
+                .fillMaxWidth()
+                .testTag("demo_avales_card"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Cerrar presentación",
-                tint = RoseError,
-                modifier = Modifier.size(20.dp)
+            Text(
+                text = "Toca cada organismo para mostrarle al cliente el respaldo internacional y sanitario de PSA:",
+                color = TextSecondary,
+                fontSize = 12.sp
             )
-        }
-    } else if (!isFullscreenPresentation && onOpenFullscreen != null) {
-        Button(
-            onClick = onOpenFullscreen,
-            colors = ButtonDefaults.buttonColors(containerColor = PsaCyanPrimary),
-            shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            modifier = Modifier
-                .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = 48.dp)
-                .testTag("demo_open_fullscreen_btn")
-        ) {
-            Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Modo Presentación", color = Color.Black, fontWeight = FontWeight.Bold)
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                certificationsWithBCorp.forEachIndexed { idx, (name, _) ->
+                    val selected = selectedCertIdx == idx
+                    val chipAccent = if (name.contains("Empresa B", ignoreCase = true)) PurpleNeon else EmeraldSuccess
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedCertIdx = idx },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = name,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = chipAccent.copy(alpha = 0.22f),
+                            selectedLabelColor = chipAccent,
+                            selectedLeadingIconColor = chipAccent
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("demo_cert_chip_$idx")
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SlateBackground)
+                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+                    .testTag("demo_avales_detail"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = activeCert.first,
+                    color = accent,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.5.sp
+                )
+                Text(
+                    text = activeCert.second,
+                    color = TextPrimary,
+                    fontSize = 12.5.sp
+                )
+            }
         }
     }
 }
@@ -1651,44 +1660,3 @@ private fun WaterTypeCard(
     }
 }
 
-/**
- * Modo Presentación limpio en pantalla completa (sin menús ni barras de vendedor).
- */
-@Composable
-fun CleanClientPresentationDialog(
-    pricingConfig: PsaPricingConfig,
-    activeCountry: PsaCountryConfig,
-    initialWaterSource: DemoWaterSource = DemoWaterSource.AGUA_CORRIENTE,
-    onWaterSourceChange: ((DemoWaterSource) -> Unit)? = null,
-    initialTapCart: Map<String, Int> = mapOf("senior4" to 1),
-    onTapCartChange: ((Map<String, Int>) -> Unit)? = null,
-    initialWellCart: Map<String, Int> = mapOf("rotech" to 1),
-    onWellCartChange: ((Map<String, Int>) -> Unit)? = null,
-    onRequestCartBudget: (List<DemoCartSelection>, DemoBudgetPaymentMode) -> Unit = { _, _ -> },
-    activeVisit: PsaHomeVisit? = null,
-    onClearActiveVisit: (() -> Unit)? = null,
-    onSaveDiagnosticToVisit: ((visit: PsaHomeVisit, waterSource: String, chlorinePpm: Float, hardnessPpm: Int, realLitersPerDay: Double, cartSummary: String, testPhotoPath: String) -> Unit)? = null,
-    onDismiss: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        PsaClientDemoSection(
-            pricingConfig = pricingConfig,
-            activeCountry = activeCountry,
-            isFullscreenPresentation = true,
-            initialWaterSource = initialWaterSource,
-            onWaterSourceChange = onWaterSourceChange,
-            initialTapCart = initialTapCart,
-            onTapCartChange = onTapCartChange,
-            initialWellCart = initialWellCart,
-            onWellCartChange = onWellCartChange,
-            onCloseFullscreen = onDismiss,
-            onRequestCartBudget = onRequestCartBudget,
-            activeVisit = activeVisit,
-            onClearActiveVisit = onClearActiveVisit,
-            onSaveDiagnosticToVisit = onSaveDiagnosticToVisit
-        )
-    }
-}

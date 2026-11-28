@@ -35,8 +35,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,7 +58,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +92,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.BusinessPresentationEngine
 import com.example.util.BusinessPresentationSessionState
+import com.example.util.CareerRankId
 import com.example.util.PresentationBlock
 import com.example.util.PsaCountryConfig
 import com.example.util.PsaCountryRegistry
@@ -99,7 +102,7 @@ import kotlin.math.roundToInt
 private enum class PresentationStep(val index: Int, val label: String) {
     SLIDES(0, "1. Diapositivas"),
     CALCULATOR(1, "2. Carrera y Metas"),
-    QUICK_SIGNUP(2, "3. Alta Rápida")
+    QUICK_SIGNUP(2, "3. Acceso Opcional")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -183,33 +186,37 @@ fun PsaBusinessPresentationSection(
         )
     }
 
-    // Interactive Earnings & Commissions Calculator state (Step 2)
+    // Interactive Earnings & Commissions Calculator state (Step 2 - Category locked, no manual % sliders)
     val sampleProducts = remember(pricingConfig) {
         pricingConfig.getAllPurifiers().take(4)
     }
-    var selectedTicketPrice by remember(pricingConfig) {
-        mutableStateOf(pricingConfig.senior4Price.coerceAtLeast(1000.0))
+    var monthlyPersonalUnits by remember { mutableIntStateOf((weeklyPlanState.closesPerWeek * 4).coerceIn(1, 30)) }
+
+    val categoryEarnings = remember(
+        pricingConfig,
+        activeCountry,
+        weeklyPlanState.targetRank,
+        weeklyPlanState.selectedReferencePurifierId,
+        monthlyPersonalUnits
+    ) {
+        BusinessPresentationEngine.calculateCategoryEarnings(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            rank = weeklyPlanState.targetRank,
+            referencePurifierId = weeklyPlanState.selectedReferencePurifierId,
+            monthlyPersonalUnits = monthlyPersonalUnits
+        )
     }
-    var monthlyPersonalUnits by remember { mutableIntStateOf(6) }
-    var directCommissionPercent by remember { mutableFloatStateOf(30f) }
-    var teamSellersCount by remember { mutableIntStateOf(3) }
-    var avgUnitsPerTeamSeller by remember { mutableIntStateOf(4) }
-    var teamOverridePercent by remember { mutableFloatStateOf(5f) }
 
-    val directSalesVolume = selectedTicketPrice * monthlyPersonalUnits
-    val directMonthlyEarnings = directSalesVolume * (directCommissionPercent / 100.0)
-    val teamSalesVolume = selectedTicketPrice * teamSellersCount * avgUnitsPerTeamSeller
-    val teamMonthlyEarnings = teamSalesVolume * (teamOverridePercent / 100.0)
-    val totalMonthlyIncome = directMonthlyEarnings + teamMonthlyEarnings
-    val totalAnnualProjection = totalMonthlyIncome * 12.0
-
-    // Step 3 Quick Registration State
+    // Step 3 Optional App Trial State (Fixed 5-day initial app trial; admin can extend later)
+    var wantsAppTrialNow by remember(activeInvite?.id) { mutableStateOf(true) }
+    var waitDecisionSaved by remember(activeInvite?.id) { mutableStateOf(false) }
     var recruitName by remember(activeInvite?.id) { mutableStateOf(activeInvite?.name.orEmpty()) }
     var recruitEmail by remember(activeInvite?.id) { mutableStateOf(activeInvite?.email.orEmpty()) }
     var recruitPhone by remember(activeInvite?.id) { mutableStateOf(activeInvite?.phone.orEmpty()) }
-    var recruitDays by remember { mutableIntStateOf(30) }
+    val recruitDays = 5
     var recruitNotes by remember(activeInvite?.id) {
-        mutableStateOf(activeInvite?.notes?.ifBlank { "Alta tras Presentación de Negocios" } ?: "Alta tras Presentación de Negocios")
+        mutableStateOf(activeInvite?.notes?.ifBlank { "Alta prueba 5 días tras Presentación de Negocios" } ?: "Alta prueba 5 días tras Presentación de Negocios")
     }
     var submittedInSession by remember(activeInvite?.id) { mutableStateOf(false) }
 
@@ -605,14 +612,14 @@ fun PsaBusinessPresentationSection(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Default.AttachMoney, contentDescription = null, tint = EmeraldSuccess)
                                         Text(
-                                            text = "Proyección Mensual (${activeCountry.currencyCode})",
+                                            text = "Proyección por Categoría ${weeklyPlanState.targetRank.code.uppercase()} (${activeCountry.currencyCode})",
                                             color = EmeraldSuccess,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 14.sp
                                         )
                                     }
                                     Text(
-                                        text = currencyFormat.format(totalMonthlyIncome),
+                                        text = currencyFormat.format(categoryEarnings.totalMonthlyIncome),
                                         color = TextPrimary,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 26.sp,
@@ -623,14 +630,14 @@ fun PsaBusinessPresentationSection(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         CalcSubKpi(
-                                            label = "Venta Directa",
-                                            value = currencyFormat.format(directMonthlyEarnings),
+                                            label = "Venta Directa (${weeklyPlanState.targetRank.code})",
+                                            value = currencyFormat.format(categoryEarnings.directMonthlyEarnings),
                                             accent = PsaCyanGlow,
                                             modifier = Modifier.weight(1f)
                                         )
                                         CalcSubKpi(
-                                            label = "Bono Equipo",
-                                            value = currencyFormat.format(teamMonthlyEarnings),
+                                            label = "Bono / Red (${weeklyPlanState.targetRank.code})",
+                                            value = currencyFormat.format(categoryEarnings.teamMonthlyBonus),
                                             accent = PurpleNeon,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -650,13 +657,19 @@ fun PsaBusinessPresentationSection(
                                         ) {
                                             Text("Proyección Anual (12 meses)", color = TextSecondary, fontSize = 12.sp)
                                             Text(
-                                                text = currencyFormat.format(totalAnnualProjection),
+                                                text = currencyFormat.format(categoryEarnings.totalAnnualProjection),
                                                 color = EmeraldSuccess,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.5.sp
                                             )
                                         }
                                     }
+                                    Text(
+                                        text = categoryEarnings.categoryRuleSummary,
+                                        color = TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.testTag("biz_calc_category_rule")
+                                    )
                                 }
                             }
 
@@ -664,14 +677,9 @@ fun PsaBusinessPresentationSection(
                                 pricingConfig = pricingConfig,
                                 activeCountry = activeCountry,
                                 planState = weeklyPlanState,
+                                sellerName = sellerDisplayName,
                                 onPlanStateChange = { updated ->
                                     updateWeeklyPlan(updated)
-                                    val matchingPurifier = pricingConfig.getAllPurifiers().firstOrNull {
-                                        it.id == updated.selectedReferencePurifierId
-                                    }
-                                    if (matchingPurifier != null && matchingPurifier.price > 0.0) {
-                                        selectedTicketPrice = matchingPurifier.price
-                                    }
                                     monthlyPersonalUnits = (updated.closesPerWeek * 4).coerceIn(1, 30)
                                 },
                                 onSavePlan = { saved ->
@@ -695,12 +703,49 @@ fun PsaBusinessPresentationSection(
                                         .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Text("Equipo de referencia", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        text = "Categoría en Carrera PSA (define margen y bono de red)",
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CareerRankId.entries.forEach { rank ->
+                                            val selected = weeklyPlanState.targetRank == rank
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = {
+                                                    updateWeeklyPlan(weeklyPlanState.copy(targetRank = rank))
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = "${rank.code} • ${rank.title}",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = PurpleNeon.copy(alpha = 0.24f),
+                                                    selectedLabelColor = PurpleNeon
+                                                ),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("calc_rank_chip_${rank.code}")
+                                            )
+                                        }
+                                    }
+
+                                    Text("Equipo de referencia del catálogo", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         sampleProducts.forEach { model ->
                                             FilterChip(
-                                                selected = selectedTicketPrice == model.price,
-                                                onClick = { selectedTicketPrice = model.price.coerceAtLeast(1000.0) },
+                                                selected = weeklyPlanState.selectedReferencePurifierId == model.id,
+                                                onClick = {
+                                                    updateWeeklyPlan(weeklyPlanState.copy(selectedReferencePurifierId = model.id))
+                                                },
                                                 label = {
                                                     Text(
                                                         text = model.name.replace("PSA ", "").take(18),
@@ -716,8 +761,8 @@ fun PsaBusinessPresentationSection(
 
                                     Column {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Tus ventas mensuales", color = TextSecondary, fontSize = 12.5.sp)
-                                            Text("$monthlyPersonalUnits unidades", color = PsaCyanGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text("Tus ventas personales mensuales", color = TextSecondary, fontSize = 12.5.sp)
+                                            Text("$monthlyPersonalUnits unidades (${currencyFormat.format(categoryEarnings.directUnitProfit)} c/u)", color = PsaCyanGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                                         }
                                         Slider(
                                             value = monthlyPersonalUnits.toFloat(),
@@ -727,49 +772,8 @@ fun PsaBusinessPresentationSection(
                                         )
                                     }
 
-                                    Column {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Comisión / Margen directo", color = TextSecondary, fontSize = 12.5.sp)
-                                            Text("${directCommissionPercent.roundToInt()}%", color = EmeraldSuccess, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        }
-                                        Slider(
-                                            value = directCommissionPercent,
-                                            onValueChange = { directCommissionPercent = it.roundToInt().toFloat().coerceIn(15f, 45f) },
-                                            valueRange = 15f..45f,
-                                            colors = SliderDefaults.colors(thumbColor = EmeraldSuccess, activeTrackColor = EmeraldSuccess)
-                                        )
-                                    }
-
-                                    Column {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Vendedores en tu equipo", color = TextSecondary, fontSize = 12.5.sp)
-                                            Text("$teamSellersCount vendedores", color = PurpleNeon, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        }
-                                        Slider(
-                                            value = teamSellersCount.toFloat(),
-                                            onValueChange = { teamSellersCount = it.roundToInt().coerceIn(0, 20) },
-                                            valueRange = 0f..20f,
-                                            colors = SliderDefaults.colors(thumbColor = PurpleNeon, activeTrackColor = PurpleNeon)
-                                        )
-                                    }
-
-                                    if (teamSellersCount > 0) {
-                                        Column {
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("Promedio por vendedor / Bono equipo", color = TextSecondary, fontSize = 12.sp)
-                                                Text("${avgUnitsPerTeamSeller} u. • ${teamOverridePercent.roundToInt()}%", color = AmberDelay, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                            }
-                                            Slider(
-                                                value = avgUnitsPerTeamSeller.toFloat(),
-                                                onValueChange = { avgUnitsPerTeamSeller = it.roundToInt().coerceIn(1, 12) },
-                                                valueRange = 1f..12f,
-                                                colors = SliderDefaults.colors(thumbColor = AmberDelay, activeTrackColor = AmberDelay)
-                                            )
-                                        }
-                                    }
-
                                     Text(
-                                        text = "Simulación ilustrativa conectada al catálogo cargado en ${activeCountry.currencyCode}.",
+                                        text = "Cifras calculadas exclusivamente según tu categoría (${weeklyPlanState.targetRank.code}) y el catálogo cargado en ${activeCountry.currencyCode}.",
                                         color = TextMuted,
                                         fontSize = 11.sp
                                     )
@@ -787,7 +791,7 @@ fun PsaBusinessPresentationSection(
                             ) {
                                 Icon(Icons.Default.GroupAdd, contentDescription = null, tint = SlateBackground)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Registrar Nuevo Vendedor Ahora", color = SlateBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Continuar al Cierre Opcional (App)", color = SlateBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                         }
                     }
@@ -807,137 +811,354 @@ fun PsaBusinessPresentationSection(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.Groups, contentDescription = null, tint = EmeraldSuccess)
-                                    Text(
-                                        text = "Registro Rápido al Terminar la Charla",
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.5.sp
-                                    )
-                                }
-                                Text(
-                                    text = "Completa los datos del invitado interesado para enviarlo como nuevo vendedor de tu equipo (con el resumen de sus respuestas en la presentación).",
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
-                                )
-
-                                OutlinedTextField(
-                                    value = recruitName,
-                                    onValueChange = { recruitName = it },
-                                    label = { Text("Nombre y Apellido *", fontSize = 11.5.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("biz_pres_recruit_name"),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = EmeraldSuccess,
-                                        unfocusedBorderColor = SlateCardBorder,
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary
-                                    )
-                                )
-
-                                OutlinedTextField(
-                                    value = recruitEmail,
-                                    onValueChange = { recruitEmail = it },
-                                    label = { Text("Correo Google de acceso *", fontSize = 11.5.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("biz_pres_recruit_email"),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = EmeraldSuccess,
-                                        unfocusedBorderColor = SlateCardBorder,
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary
-                                    )
-                                )
-
-                                OutlinedTextField(
-                                    value = recruitPhone,
-                                    onValueChange = { recruitPhone = it },
-                                    label = { Text("Teléfono / WhatsApp", fontSize = 11.5.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = EmeraldSuccess,
-                                        unfocusedBorderColor = SlateCardBorder,
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary
-                                    )
-                                )
-
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(15, 30, 60, 90).forEach { days ->
-                                        FilterChip(
-                                            selected = recruitDays == days,
-                                            onClick = { recruitDays = days },
-                                            label = { Text("$days días iniciales", fontSize = 11.sp) },
-                                            modifier = Modifier.heightIn(min = 48.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Acceso Opcional de Prueba a la App",
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.5.sp
+                                        )
+                                        Text(
+                                            text = "El invitado elige si desea probar la app ahora o esperar su ingreso formal a PSA",
+                                            color = TextSecondary,
+                                            fontSize = 11.5.sp
                                         )
                                     }
                                 }
 
-                                OutlinedTextField(
-                                    value = recruitNotes,
-                                    onValueChange = { recruitNotes = it },
-                                    label = { Text("Resumen / Horario de inicio", fontSize = 11.5.sp) },
-                                    maxLines = 3,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = EmeraldSuccess,
-                                        unfocusedBorderColor = SlateCardBorder,
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    FilterChip(
+                                        selected = wantsAppTrialNow,
+                                        onClick = {
+                                            wantsAppTrialNow = true
+                                            waitDecisionSaved = false
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "Probar app ahora (5 días)",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (wantsAppTrialNow) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = EmeraldSuccess.copy(alpha = 0.22f),
+                                            selectedLabelColor = EmeraldSuccess
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("biz_pres_opt_try_now")
                                     )
-                                )
+                                    FilterChip(
+                                        selected = !wantsAppTrialNow,
+                                        onClick = { wantsAppTrialNow = false },
+                                        label = {
+                                            Text(
+                                                text = "Esperar ingreso a PSA",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (!wantsAppTrialNow) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PsaCyanPrimary.copy(alpha = 0.22f),
+                                            selectedLabelColor = PsaCyanGlow
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("biz_pres_opt_wait_psa")
+                                    )
+                                }
 
-                                if (!hierarchyFeedback.isNullOrBlank()) {
-                                    Surface(
-                                        color = SlateBackground,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, PsaCyanPrimary.copy(alpha = 0.45f)),
-                                        modifier = Modifier.fillMaxWidth()
+                                Surface(
+                                    color = SlateBackground,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, PsaCyanPrimary.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("biz_pres_trial_disclaimer_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Info,
+                                                contentDescription = null,
+                                                tint = PsaCyanGlow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Validación de acceso externo • Independiente de PSA",
+                                                color = PsaCyanGlow,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.5.sp
+                                            )
+                                        }
                                         Text(
-                                            text = hierarchyFeedback,
+                                            text = "Este paso es opcional. Los datos solicitados son únicamente para validar una credencial temporal de prueba (5 días) en esta plataforma comercial externa a PSA, en caso de que el invitado desee probar la herramienta. Posteriormente, el administrador podrá ampliar los días de acceso desde su panel.",
                                             color = TextPrimary,
                                             fontSize = 12.sp,
-                                            modifier = Modifier.padding(10.dp)
+                                            lineHeight = 16.sp
+                                        )
+                                        Text(
+                                            text = "El registro formal como Distribuidor Independiente PSA es independiente de esta aplicación y conlleva un proceso administrativo de ingreso institucional, que incluye evaluar los valores vigentes de incorporación y completar la documentación oficial ante la compañía.",
+                                            color = TextSecondary,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.5.sp
                                         )
                                     }
                                 }
 
-                                Button(
-                                    enabled = !isHierarchyBusy && recruitName.trim().isNotBlank() && recruitEmail.trim().contains("@"),
-                                    onClick = {
-                                        submittedInSession = true
-                                        onSubmitQuickRecruit(
-                                            activeInvite?.id?.takeIf { it.isNotBlank() },
-                                            recruitName.trim(),
-                                            recruitEmail.trim().lowercase(),
-                                            recruitPhone.trim(),
-                                            recruitDays,
-                                            recruitNotes.trim()
+                                if (wantsAppTrialNow) {
+                                    Surface(
+                                        color = EmeraldSuccess.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("biz_pres_trial_badge")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Schedule,
+                                                contentDescription = null,
+                                                tint = EmeraldSuccess,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Vigencia inicial asignada: 5 días de prueba (ampliable luego por el administrador)",
+                                                color = EmeraldSuccess,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = recruitName,
+                                        onValueChange = { recruitName = it },
+                                        label = { Text("Nombre y Apellido *", fontSize = 11.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("biz_pres_recruit_name"),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = EmeraldSuccess,
+                                            unfocusedBorderColor = SlateCardBorder,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
                                         )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("btn_biz_pres_submit_recruit")
-                                ) {
-                                    Icon(Icons.Default.GroupAdd, contentDescription = null, tint = SlateBackground)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = when {
-                                            isHierarchyBusy -> "Registrando..."
-                                            submittedInSession -> "Solicitud Enviada"
-                                            else -> "Sumar Vendedor a mi Equipo"
-                                        },
-                                        color = SlateBackground,
-                                        fontWeight = FontWeight.Bold
                                     )
+
+                                    OutlinedTextField(
+                                        value = recruitEmail,
+                                        onValueChange = { recruitEmail = it },
+                                        label = { Text("Correo Google para validar acceso externo (5 días) *", fontSize = 11.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("biz_pres_recruit_email"),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = EmeraldSuccess,
+                                            unfocusedBorderColor = SlateCardBorder,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        )
+                                    )
+
+                                    OutlinedTextField(
+                                        value = recruitPhone,
+                                        onValueChange = { recruitPhone = it },
+                                        label = { Text("Teléfono / WhatsApp", fontSize = 11.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = EmeraldSuccess,
+                                            unfocusedBorderColor = SlateCardBorder,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        )
+                                    )
+
+                                    OutlinedTextField(
+                                        value = recruitNotes,
+                                        onValueChange = { recruitNotes = it },
+                                        label = { Text("Resumen / Horario de inicio", fontSize = 11.5.sp) },
+                                        maxLines = 3,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = EmeraldSuccess,
+                                            unfocusedBorderColor = SlateCardBorder,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        )
+                                    )
+
+                                    if (!hierarchyFeedback.isNullOrBlank()) {
+                                        Surface(
+                                            color = SlateBackground,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, PsaCyanPrimary.copy(alpha = 0.45f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = hierarchyFeedback,
+                                                color = TextPrimary,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Button(
+                                        enabled = !isHierarchyBusy && recruitName.trim().isNotBlank() && recruitEmail.trim().contains("@"),
+                                        onClick = {
+                                            submittedInSession = true
+                                            onSubmitQuickRecruit(
+                                                activeInvite?.id?.takeIf { it.isNotBlank() },
+                                                recruitName.trim(),
+                                                recruitEmail.trim().lowercase(),
+                                                recruitPhone.trim(),
+                                                recruitDays,
+                                                recruitNotes.trim()
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 50.dp)
+                                            .testTag("btn_biz_pres_submit_recruit")
+                                    ) {
+                                        Icon(Icons.Default.GroupAdd, contentDescription = null, tint = SlateBackground)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = when {
+                                                isHierarchyBusy -> "Validando acceso..."
+                                                submittedInSession -> "Solicitud Enviada (5 días)"
+                                                else -> "Validar Acceso de Prueba (5 días)"
+                                            },
+                                            color = SlateBackground,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        color = SlateBackground,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, SlateCardBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("biz_pres_wait_psa_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Sin registro en la app por ahora",
+                                                color = PsaCyanGlow,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
+                                            )
+                                            Text(
+                                                text = "El invitado evaluará primero los valores vigentes y el proceso administrativo de ingreso institucional a PSA. Cuando esté listo, podrás habilitar su prueba de 5 días o activarlo desde Invitados.",
+                                                color = TextSecondary,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = recruitNotes,
+                                        onValueChange = { recruitNotes = it },
+                                        label = { Text("Notas del encuentro / Próximo paso", fontSize = 11.5.sp) },
+                                        maxLines = 3,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = PsaCyanPrimary,
+                                            unfocusedBorderColor = SlateCardBorder,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        )
+                                    )
+
+                                    if (waitDecisionSaved) {
+                                        Surface(
+                                            color = EmeraldSuccess.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("biz_pres_wait_saved_banner")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                                                Text(
+                                                    text = "Seguimiento guardado sin activar prueba en la app.",
+                                                    color = EmeraldSuccess,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            val baseInvite = activeInvite ?: BusinessInviteEntity(
+                                                name = recruitName.ifBlank { "Invitado Presentación" },
+                                                phone = recruitPhone,
+                                                email = recruitEmail
+                                            )
+                                            val waitNote = "Evaluará ingreso institucional PSA antes de probar la app • ${recruitNotes.trim()}"
+                                            onSaveInviteFollowUp(
+                                                baseInvite.copy(
+                                                    status = BusinessInviteStatus.ATTENDED.name,
+                                                    presentationDate = sessionState.followUpDate,
+                                                    presentationTime = sessionState.followUpTime,
+                                                    notes = waitNote,
+                                                    updatedAtMs = System.currentTimeMillis()
+                                                )
+                                            )
+                                            waitDecisionSaved = true
+                                            Toast.makeText(
+                                                context,
+                                                "Seguimiento guardado (sin registro de prueba en app)",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PsaCyanPrimary),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 50.dp)
+                                            .testTag("btn_biz_pres_save_wait_only")
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SlateBackground)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (waitDecisionSaved) "Seguimiento Actualizado" else "Guardar Decisión en Seguimiento",
+                                            color = SlateBackground,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }

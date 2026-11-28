@@ -298,6 +298,18 @@ data class DynamicPresentationMetrics(
     val activeCatalogFactor: Double
 )
 
+data class CategoryEarningsProjection(
+    val rank: CareerRankId,
+    val referencePurifierName: String,
+    val referenceUnitPrice: Double,
+    val directUnitProfit: Double,
+    val directMonthlyEarnings: Double,
+    val teamMonthlyBonus: Double,
+    val totalMonthlyIncome: Double,
+    val totalAnnualProjection: Double,
+    val categoryRuleSummary: String
+)
+
 data class PresentationSlideSpec(
     val index: Int,
     val block: PresentationBlock,
@@ -755,6 +767,68 @@ object BusinessPresentationEngine {
         )
     }
 
+    fun calculateCategoryEarnings(
+        pricingConfig: PsaPricingConfig,
+        activeCountry: PsaCountryConfig,
+        rank: CareerRankId,
+        referencePurifierId: String,
+        monthlyPersonalUnits: Int
+    ): CategoryEarningsProjection {
+        val defaultCountrySenior4 = PsaCountryRegistry
+            .defaultPricingForCountry(activeCountry.code)
+            .senior4Price
+            .coerceAtLeast(1.0)
+        val catalogItems = pricingConfig.getAllPurifiers()
+        val selectedItem = catalogItems.firstOrNull { it.id == referencePurifierId }
+            ?: catalogItems.firstOrNull { it.id == "senior4" }
+            ?: catalogItems.firstOrNull()
+
+        val referencePrice = (selectedItem?.price?.takeIf { it > 0.0 }
+            ?: pricingConfig.senior4Price.takeIf { it > 0.0 }
+            ?: defaultCountrySenior4).coerceAtLeast(1.0)
+        val referenceName = selectedItem?.name ?: "PSA Senior 4"
+
+        // En el Flex Marketing Plan de PSA, a partir de Distribuidor Calificado (DC)
+        // se suma el descuento diferencial de compra (+7%), mientras el bono de red
+        // corresponde estrictamente al nivel de la carrera empresarial elegido.
+        val directMultiplier = when (rank) {
+            CareerRankId.DJ, CareerRankId.D -> 1.0
+            CareerRankId.DC, CareerRankId.CE, CareerRankId.LE, CareerRankId.LJ, CareerRankId.EM -> 1.07
+        }
+        val directUnitProfit = roundFriendly(
+            referencePrice * PERSONAL_UNIT_RATIO * directMultiplier,
+            referencePrice
+        )
+        val directMonthly = directUnitProfit * monthlyPersonalUnits.coerceAtLeast(0)
+        val teamBonus = if (rank.scaleFromSenior4 <= 0.0) {
+            0.0
+        } else {
+            roundFriendly(referencePrice * rank.scaleFromSenior4, referencePrice)
+        }
+        val totalMonthly = directMonthly + teamBonus
+        val ruleSummary = when (rank) {
+            CareerRankId.DJ -> "Distribuidor Junior (dj): margen comercial inicial en ventas personales. Sin ganancias pasivas por equipo hasta calificar a Distribuidor (D)."
+            CareerRankId.D -> "Distribuidor Independiente (D): comercialización directa + inicio de ingresos pasivos Flex con tus primeros 3 patrocinios activos."
+            CareerRankId.DC -> "Distribuidor Calificado (DC): suma beneficio diferencial de compra (+7%) + compensaciones Flex de red (15% DJ / 10% D / 5% DC) sobre 14 personas."
+            CareerRankId.CE -> "Coordinador de Equipo (CE): comercialización calificada + bono de liderazgo y asistencia sobre 3 organizaciones DC (~45 personas)."
+            CareerRankId.LE -> "Líder de Equipo (LE): comercialización calificada + regalías de liderazgo sobre estructura consolidada (~185 personas)."
+            CareerRankId.LJ -> "Líder Ejecutivo (LJ): comercialización calificada + compensaciones ejecutivas multi-organización (~750 personas)."
+            CareerRankId.EM -> "Empresario PSA (EM): escala máxima de Carrera Empresarial con regalías globales Flex (~3.000 personas)."
+        }
+
+        return CategoryEarningsProjection(
+            rank = rank,
+            referencePurifierName = referenceName,
+            referenceUnitPrice = referencePrice,
+            directUnitProfit = directUnitProfit,
+            directMonthlyEarnings = directMonthly,
+            teamMonthlyBonus = teamBonus,
+            totalMonthlyIncome = totalMonthly,
+            totalAnnualProjection = totalMonthly * 12.0,
+            categoryRuleSummary = ruleSummary
+        )
+    }
+
     fun buildHomeProductMap(
         pricingConfig: PsaPricingConfig,
         activeCountry: PsaCountryConfig
@@ -834,6 +908,37 @@ object BusinessPresentationEngine {
         } else {
             "https://wa.me/?text=$encoded"
         }
+    }
+
+    fun buildWeeklyPlanWhatsAppMessage(
+        planState: WeeklyProspectingPlanState,
+        summary: CareerEnterpriseSummary,
+        activeCountry: PsaCountryConfig,
+        sellerName: String = ""
+    ): String {
+        val currency = { amount: Double -> PsaCountryRegistry.formatCurrency(amount, activeCountry) }
+        val signature = sellerName.trim().ifBlank { "Mi Plan PSA" }
+        return buildString {
+            append("*PLAN DE CARRERA Y METAS SEMANALES PSA*\n")
+            append("(${activeCountry.flag} ${activeCountry.name} • Catálogo ${activeCountry.currencyCode})\n\n")
+            append("🏆 *Categoría objetivo:* ${planState.targetRank.code.uppercase(Locale.ROOT)} - ${planState.targetRank.title}\n")
+            append("🎯 *Premio objetivo:* ${summary.targetAward.awardTitle} (${currency(summary.targetAward.calculatedAmount)})\n")
+            append("💧 *Equipo de referencia:* ${summary.referencePurifierName} (${currency(summary.referenceUnitPrice)})\n\n")
+            append("🗓️ *Modalidad:* ${planState.mode.label}\n")
+            append("• Días activos: ${planState.activeDaysPerWeek} días/semana\n")
+            append("• Franja horaria: ${planState.selectedScheduleSlot}\n\n")
+            append("📋 *Metas semanales:*\n")
+            append("• Demostraciones: ${planState.demosPerWeek}\n")
+            append("• Cierres: ${planState.closesPerWeek}\n")
+            append("• Presentaciones del Negocio (PN): ${planState.pnsPerWeek}\n")
+            append("• Seguimientos: ${planState.followUpsPerWeek}\n")
+            append("• Total acciones semanales: ${summary.weeklyTotalActions}\n\n")
+            append("💰 *Proyección estimada:*\n")
+            append("• Ingreso mensual personal: ${currency(summary.projectedMonthlyPersonalIncome)}\n")
+            append("• Ingreso mensual por categoría (${planState.targetRank.code}): ${currency(summary.targetAward.monthlyRankIncome)}\n")
+            append("• Tiempo estimado a la meta: ~${summary.estimatedMonthsToTargetRank} ${if (summary.estimatedMonthsToTargetRank == 1) "mes" else "meses"}\n\n")
+            append("— $signature")
+        }.trim()
     }
 
     fun buildSummaryNotesForInvite(

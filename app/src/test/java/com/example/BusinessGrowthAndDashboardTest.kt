@@ -201,7 +201,7 @@ class BusinessGrowthAndDashboardTest {
     }
 
     @Test
-    fun `client demonstration screen hides AI quick assistant buttons`() {
+    fun `client demonstration screen hides AI quick assistant and fullscreen presentation buttons while showing interactive avales`() {
         composeTestRule.setContent {
             MyApplicationTheme {
                 PsaClientDemoSection(
@@ -214,6 +214,14 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("demo_open_psa_ai_btn").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("demo_open_fullscreen_btn").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("psa_client_demo_lazy_list")
+            .performScrollToNode(hasTestTag("demo_avales_card"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("demo_avales_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("demo_cert_chip_3").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("demo_avales_detail").assertIsDisplayed()
     }
 
     @Test
@@ -294,6 +302,7 @@ class BusinessGrowthAndDashboardTest {
         var submittedName = ""
         var submittedEmail = ""
         var submittedInviteId: String? = null
+        var submittedDays = 0
 
         composeTestRule.setContent {
             MyApplicationTheme {
@@ -301,10 +310,11 @@ class BusinessGrowthAndDashboardTest {
                     pricingConfig = PsaPricingConfig(),
                     activeCountry = PsaCountryRegistry.defaultCountry(),
                     activeInvite = invite,
-                    onSubmitQuickRecruit = { inviteId, name, email, _, _, _ ->
+                    onSubmitQuickRecruit = { inviteId, name, email, _, days, _ ->
                         submittedInviteId = inviteId
                         submittedName = name
                         submittedEmail = email
+                        submittedDays = days
                     }
                 )
             }
@@ -321,14 +331,18 @@ class BusinessGrowthAndDashboardTest {
 
         composeTestRule.onNodeWithTag("biz_pres_calculator_panel").assertIsDisplayed()
         composeTestRule.onNodeWithTag("biz_calc_monthly_total").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("biz_calc_category_rule").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_calc_to_signup").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("biz_pres_quick_signup_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("biz_pres_trial_disclaimer_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("biz_pres_trial_badge").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_biz_pres_submit_recruit").performScrollTo().performClick()
         assertTrue(submittedInviteId == "inv2")
         assertEquals("Luciano Paz", submittedName)
         assertEquals("luciano@gmail.com", submittedEmail)
+        assertEquals(5, submittedDays)
     }
 
     @Test
@@ -571,5 +585,106 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("goal_val_demos").performScrollTo().assertTextEquals("4")
         composeTestRule.onNodeWithTag("goal_val_pns").performScrollTo().assertTextEquals("2")
+
+        // WhatsApp share button is present
+        composeTestRule.onNodeWithTag("btn_share_weekly_plan_whatsapp").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `category earnings lock margin and team bonus to rank and format WhatsApp plan message`() {
+        val countryAr = PsaCountryRegistry.getByCode("AR")
+        val catalogAr = PsaCountryRegistry.defaultPricingForCountry("AR")
+
+        val djEarnings = BusinessPresentationEngine.calculateCategoryEarnings(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            rank = CareerRankId.DJ,
+            referencePurifierId = "senior4",
+            monthlyPersonalUnits = 4
+        )
+        val dcEarnings = BusinessPresentationEngine.calculateCategoryEarnings(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            rank = CareerRankId.DC,
+            referencePurifierId = "senior4",
+            monthlyPersonalUnits = 4
+        )
+        val ceEarnings = BusinessPresentationEngine.calculateCategoryEarnings(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            rank = CareerRankId.CE,
+            referencePurifierId = "senior4",
+            monthlyPersonalUnits = 4
+        )
+
+        assertEquals(0.0, djEarnings.teamMonthlyBonus, 0.01)
+        assertTrue(dcEarnings.directUnitProfit > djEarnings.directUnitProfit)
+        assertTrue(dcEarnings.teamMonthlyBonus > 0.0)
+        assertTrue(ceEarnings.teamMonthlyBonus > dcEarnings.teamMonthlyBonus)
+
+        val plan = WeeklyProspectingPlanState.forMode(WeeklyPlanMode.FULL_TIME).copy(
+            targetRank = CareerRankId.CE
+        )
+        val summary = BusinessPresentationEngine.calculateCareerEnterpriseSummary(
+            pricingConfig = catalogAr,
+            activeCountry = countryAr,
+            planState = plan
+        )
+        val whatsappMsg = BusinessPresentationEngine.buildWeeklyPlanWhatsAppMessage(
+            planState = plan,
+            summary = summary,
+            activeCountry = countryAr,
+            sellerName = "Leo"
+        )
+        assertTrue(whatsappMsg.contains("CE - Coordinador de Equipo"))
+        assertTrue(whatsappMsg.contains("Tiempo Completo"))
+        assertTrue(whatsappMsg.contains("Demostraciones: 6"))
+        assertTrue(whatsappMsg.contains("Leo"))
+    }
+
+    @Test
+    fun `optional Step 3 allows choosing wait for PSA admission without registering app trial`() {
+        val invite = BusinessInviteEntity(
+            id = "inv4",
+            name = "Martín Sosa",
+            phone = "+5491166778899",
+            email = "martin@gmail.com"
+        )
+        var savedFollowUp: BusinessInviteEntity? = null
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                PsaBusinessPresentationSection(
+                    pricingConfig = PsaPricingConfig(),
+                    activeCountry = PsaCountryRegistry.defaultCountry(),
+                    activeInvite = invite,
+                    onSaveInviteFollowUp = { savedFollowUp = it },
+                    onSubmitQuickRecruit = { _, _, _, _, _, _ -> }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Jump straight to Thermometer -> Step 3 Optional Access
+        composeTestRule.onNodeWithTag("block_tab_close").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        repeat(2) {
+            composeTestRule.onNodeWithTag("btn_slide_next").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+        }
+        composeTestRule.onNodeWithTag("btn_thermometer_to_signup").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Switch to "Esperar ingreso a PSA"
+        composeTestRule.onNodeWithTag("biz_pres_opt_wait_psa").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("biz_pres_wait_psa_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_biz_pres_submit_recruit").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_biz_pres_save_wait_only").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("biz_pres_wait_saved_banner").performScrollTo().assertIsDisplayed()
+        assertTrue(savedFollowUp?.notes?.contains("Evaluará ingreso institucional PSA") == true)
     }
 }

@@ -1018,7 +1018,7 @@ fun QuickTeamRecruitDialog(
 ) {
     var recruitName by remember { mutableStateOf(initialName) }
     var recruitEmail by remember { mutableStateOf(initialEmail) }
-    var suggestedDays by remember { mutableIntStateOf(30) }
+    val suggestedDays = 5
     var recruitNotes by remember { mutableStateOf(initialNotes) }
 
     AlertDialog(
@@ -1030,20 +1030,21 @@ fun QuickTeamRecruitDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.GroupAdd, contentDescription = null, tint = EmeraldSuccess)
-                Text("Sumar Nuevo Vendedor al Equipo", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                Text("Validar Acceso Externo (5 días)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Se enviará la solicitud de alta debajo de tu equipo para que el Superusuario la active y quede vinculado contigo.",
+                    text = "La solicitud de datos valida exclusivamente una credencial de prueba (5 días, ampliable por el administrador) para esta plataforma externa a PSA. La activación formal como Distribuidor Independiente requiere un proceso administrativo institucional de ingreso ante PSA.",
                     color = TextSecondary,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
                 OutlinedTextField(
                     value = recruitName,
                     onValueChange = { recruitName = it },
-                    label = { Text("Nombre del nuevo vendedor *", fontSize = 11.sp) },
+                    label = { Text("Nombre del invitado *", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1058,7 +1059,7 @@ fun QuickTeamRecruitDialog(
                 OutlinedTextField(
                     value = recruitEmail,
                     onValueChange = { recruitEmail = it },
-                    label = { Text("Correo Google del vendedor *", fontSize = 11.sp) },
+                    label = { Text("Correo Google para validar acceso *", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1070,15 +1071,12 @@ fun QuickTeamRecruitDialog(
                         unfocusedTextColor = TextPrimary
                     )
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(15, 30, 60, 90).forEach { d ->
-                        FilterChip(
-                            selected = suggestedDays == d,
-                            onClick = { suggestedDays = d },
-                            label = { Text("$d días", fontSize = 11.sp) }
-                        )
-                    }
-                }
+                Text(
+                    text = "Vigencia inicial asignada: 5 días de prueba (ampliable luego por el administrador).",
+                    color = EmeraldSuccess,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp
+                )
                 OutlinedTextField(
                     value = recruitNotes,
                     onValueChange = { recruitNotes = it },

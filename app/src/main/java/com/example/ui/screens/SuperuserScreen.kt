@@ -1439,7 +1439,7 @@ fun SuperuserScreen(
                                                 onValueChange = { input ->
                                                     publishVersionCodeInput = input.filter { it.isDigit() }.take(6)
                                                 },
-                                                label = { Text("versionCode (ej: 3)") },
+                                                label = { Text("versionCode (ej: 4)") },
                                                 singleLine = true,
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     focusedBorderColor = com.example.ui.theme.PsaCyanGlow,
@@ -1454,7 +1454,7 @@ fun SuperuserScreen(
                                             OutlinedTextField(
                                                 value = publishVersionNameInput,
                                                 onValueChange = { publishVersionNameInput = it.take(40) },
-                                                label = { Text("versionName (ej: 1.2)") },
+                                                label = { Text("versionName (ej: 1.3.0)") },
                                                 singleLine = true,
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     focusedBorderColor = com.example.ui.theme.PsaCyanGlow,

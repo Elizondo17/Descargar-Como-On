@@ -2365,6 +2365,9 @@ internal fun WellWaterDemoModules(
                 cardPadding = cardPadding
             )
         }
+        blocks.add {
+            SharedInteractiveAvalesCard(cardPadding = cardPadding)
+        }
     }
 
     if (show(WellDemoModuleFilter.SOLUCIONES_POZO)) {

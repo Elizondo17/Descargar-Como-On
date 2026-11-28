@@ -245,7 +245,6 @@ fun PsaWorkspaceScreen(
     var activeInviteForPresentation by remember { mutableStateOf<BusinessInviteEntity?>(null) }
     var showNewVisitDialog by remember { mutableStateOf(false) }
     var showPricingDialog by remember { mutableStateOf(false) }
-    var showPresentationMode by remember { mutableStateOf(false) }
     var showAdvisorQuiz by remember { mutableStateOf(false) }
     var showPortalDialog by remember { mutableStateOf(false) }
     var showOfficialWebBrowser by remember { mutableStateOf(false) }
@@ -321,7 +320,7 @@ fun PsaWorkspaceScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !showPresentationMode,
+        gesturesEnabled = true,
         drawerContent = {
             PsaToolsDrawerSheet(
                 activeTab = activeTab,
@@ -423,15 +422,6 @@ fun PsaWorkspaceScreen(
                 }
             }
 
-            if (!activeTab.isPrimaryTab) {
-                PsaSecondaryToolContextBar(
-                    activeTab = activeTab,
-                    lastPrimaryTab = lastPrimaryTab,
-                    onBackToPrimary = { navigateToTab(lastPrimaryTab) },
-                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
-                )
-            }
-
             // --- CONTENIDO DE PESTAÑAS / HERRAMIENTAS ---
             Box(
                 modifier = Modifier
@@ -512,14 +502,12 @@ fun PsaWorkspaceScreen(
                         PsaWorkspaceTab.LIVE_DEMO -> PsaClientDemoSection(
                             pricingConfig = pricingConfig,
                             activeCountry = activeCountry,
-                            isFullscreenPresentation = false,
                             initialWaterSource = demoWaterSource,
                             onWaterSourceChange = { demoWaterSource = it },
                             initialTapCart = tapCartQuantities,
                             onTapCartChange = { tapCartQuantities = it },
                             initialWellCart = wellCartQuantities,
                             onWellCartChange = { wellCartQuantities = it },
-                            onOpenFullscreen = { showPresentationMode = true },
                             onRequestCartBudget = { items, mode ->
                                 budgetHandoff = DemoToBudgetHandoff(
                                     purifierId = items.firstOrNull()?.purifierId ?: "senior4",
@@ -689,44 +677,6 @@ fun PsaWorkspaceScreen(
                 showCountryPicker = false
             },
             onDismiss = { showCountryPicker = false }
-        )
-    }
-
-    // Modo Presentación Limpio para Clientes en Domicilio
-    if (showPresentationMode) {
-        CleanClientPresentationDialog(
-            pricingConfig = pricingConfig,
-            activeCountry = activeCountry,
-            initialWaterSource = demoWaterSource,
-            onWaterSourceChange = { demoWaterSource = it },
-            initialTapCart = tapCartQuantities,
-            onTapCartChange = { tapCartQuantities = it },
-            initialWellCart = wellCartQuantities,
-            onWellCartChange = { wellCartQuantities = it },
-            onRequestCartBudget = { items, mode ->
-                showPresentationMode = false
-                budgetHandoff = DemoToBudgetHandoff(
-                    purifierId = items.firstOrNull()?.purifierId ?: "senior4",
-                    items = items,
-                    paymentMode = mode
-                )
-                navigateToTab(PsaWorkspaceTab.BUDGET)
-            },
-            activeVisit = selectedVisitForDemo,
-            onClearActiveVisit = { selectedVisitForDemo = null },
-            onSaveDiagnosticToVisit = { visit, source, chlorine, hardness, liters, cartText, photoPath ->
-                viewModel.saveDemoSnapshotToVisit(
-                    context = context,
-                    visit = visit,
-                    chlorinePpm = chlorine,
-                    waterSource = source,
-                    hardnessPpm = hardness,
-                    realLitersPerDay = liters,
-                    cartSummary = cartText,
-                    testPhotoPath = photoPath
-                )
-            },
-            onDismiss = { showPresentationMode = false }
         )
     }
 

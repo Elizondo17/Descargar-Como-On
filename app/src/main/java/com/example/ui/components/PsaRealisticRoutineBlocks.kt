@@ -26,9 +26,13 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.PsaPricingConfig
 import com.example.ui.theme.AmberDelay
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.PsaCyanGlow
@@ -60,9 +65,12 @@ import com.example.ui.theme.SlateCardBorder
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.BusinessPresentationEngine
+import com.example.util.CareerRankId
 import com.example.util.PsaCountryConfig
 import com.example.util.PsaCountryRegistry
 import com.example.util.RealisticFunnelProjection
+import com.example.util.ScalableGoalTier
 import com.example.util.WeeklyPlanMode
 import com.example.util.WeeklyProspectingPlanState
 import java.util.Locale
@@ -268,7 +276,7 @@ fun RealisticFunnelCard(
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "De 30 contactos: 10 atienden, 5 aceptan visita y 2 compran (40% cierre)",
+                        text = "De 30 contactos: 10 atienden, 5 aceptan visita y 2 compran • ${funnel.demoDurationLabel}",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
@@ -290,7 +298,7 @@ fun RealisticFunnelCard(
                 tag = "funnel_daily_answered_val"
             )
             FunnelStepBar(
-                stepLabel = "3. Aceptan visita / demo (50% de atendidos)",
+                stepLabel = "3. Visitas / demos (90–120 min c/u)",
                 valueLabel = "${funnel.goalWeeklyVisitsNeeded}/sem (~${String.format(Locale.US, "%.1f", funnel.goalDailyVisitsExpected)}/día)",
                 fraction = 0.44f,
                 accent = AmberDelay,
@@ -602,3 +610,280 @@ private fun StudyCheckRow(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CategoryRoadmapCard(
+    pricingConfig: PsaPricingConfig,
+    activeCountry: PsaCountryConfig,
+    planState: WeeklyProspectingPlanState,
+    onPlanStateChange: (WeeklyProspectingPlanState) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currencyFormat = remember(activeCountry.code) {
+        PsaCountryRegistry.currencyNumberFormat(activeCountry)
+    }
+    val ascensionPlan = remember(pricingConfig, activeCountry, planState) {
+        BusinessPresentationEngine.calculateCategoryAscensionPlan(
+            pricingConfig = pricingConfig,
+            activeCountry = activeCountry,
+            planState = planState
+        )
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = SlateCard),
+        border = BorderStroke(1.5.dp, PurpleNeon.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("career_roadmap_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.RocketLaunch,
+                    contentDescription = "Roadmap de Ascenso PSA",
+                    tint = PurpleNeon,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Roadmap de Ascenso PSA",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "Calculado con embudo 30 contactos → 2 ventas y demos de 90–120 min",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            // Escalera visual de niveles PSA + Barra de avance
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CareerRankId.entries.forEach { rank ->
+                        val isCurrent = rank == ascensionPlan.currentRank
+                        val isTarget = rank == ascensionPlan.targetRank
+                        val isPassed = rank.ordinal <= ascensionPlan.currentRank.ordinal
+                        val badgeColor = when {
+                            isTarget -> PurpleNeon
+                            isCurrent -> EmeraldSuccess
+                            isPassed -> PsaCyanGlow
+                            else -> TextMuted
+                        }
+                        Surface(
+                            color = badgeColor.copy(alpha = if (isCurrent || isTarget) 0.22f else 0.08f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(
+                                width = if (isCurrent || isTarget) 1.dp else 0.5.dp,
+                                color = badgeColor.copy(alpha = if (isCurrent || isTarget) 0.8f else 0.35f)
+                            )
+                        ) {
+                            Text(
+                                text = rank.code.uppercase(),
+                                color = badgeColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { ascensionPlan.ladderProgressFraction },
+                    color = EmeraldSuccess,
+                    trackColor = SlateBackground,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .testTag("roadmap_progress_bar")
+                )
+            }
+
+            Text(
+                text = "Tu punto de partida actual:",
+                color = TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CareerRankId.entries.dropLast(1).forEach { rank ->
+                    val selected = planState.currentRank == rank
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val curIdx = CareerRankId.entries.indexOf(rank)
+                            val tgtIdx = CareerRankId.entries.indexOf(planState.targetRank)
+                            val nextTarget = if (tgtIdx <= curIdx) {
+                                CareerRankId.entries[(curIdx + 1).coerceAtMost(CareerRankId.entries.lastIndex)]
+                            } else planState.targetRank
+                            onPlanStateChange(planState.copy(currentRank = rank, targetRank = nextTarget))
+                        },
+                        label = { Text("${rank.code} (${rank.title.take(14)})", fontSize = 10.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PsaCyanPrimary.copy(alpha = 0.24f),
+                            selectedLabelColor = PsaCyanGlow
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("roadmap_current_rank_${rank.code}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Próximo nivel a alcanzar:",
+                color = TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            val curIndex = CareerRankId.entries.indexOf(planState.currentRank).coerceAtLeast(0)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CareerRankId.entries.drop(curIndex + 1).forEach { rank ->
+                    val selected = ascensionPlan.targetRank == rank
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onPlanStateChange(planState.copy(targetRank = rank)) },
+                        label = { Text("${rank.code.uppercase()} • ${rank.title}", fontSize = 10.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PurpleNeon.copy(alpha = 0.24f),
+                            selectedLabelColor = PurpleNeon
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("roadmap_target_rank_${rank.code}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Intensidad escalable:",
+                color = TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScalableGoalTier.entries.forEach { tier ->
+                    val selected = planState.scalableTier == tier
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onPlanStateChange(planState.copy(scalableTier = tier)) },
+                        label = { Text("${tier.label} (${tier.subtitle})", fontSize = 10.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldSuccess.copy(alpha = 0.22f),
+                            selectedLabelColor = EmeraldSuccess
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("roadmap_tier_${tier.name}")
+                    )
+                }
+            }
+
+            Surface(
+                color = EmeraldSuccess.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("roadmap_ascension_eta")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "De ${ascensionPlan.currentRank.code.uppercase()} a ${ascensionPlan.targetRank.code.uppercase()}: ~${ascensionPlan.estimatedMonths} ${if (ascensionPlan.estimatedMonths == 1) "mes" else "meses"} (~${ascensionPlan.estimatedWeeks} semanas)",
+                        color = EmeraldSuccess,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp
+                    )
+                    Text(
+                        text = "Ingreso mensual proyectado en ${ascensionPlan.targetRank.title}: ${currencyFormat.format(ascensionPlan.projectedMonthlyIncomeAtTarget)}/mes",
+                        color = TextPrimary,
+                        fontSize = 11.5.sp
+                    )
+                }
+            }
+
+            ascensionPlan.steps.forEach { step ->
+                Surface(
+                    color = SlateBackground,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, SlateCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(step.title, color = PsaCyanGlow, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text(step.metricLine, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text(step.detail, color = TextMuted, fontSize = 10.5.sp, lineHeight = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DailyStudyTipCard(
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = SlateBackground,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, AmberDelay.copy(alpha = 0.5f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("biz_study_tip_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.TipsAndUpdates,
+                contentDescription = "Tip de estudio y práctica",
+                tint = AmberDelay,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Tip diario para crecer en PSA",
+                    color = AmberDelay,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp
+                )
+                Text(
+                    text = "Dedica unos minutos al día a estudiar los purificadores y ensayar tus demostraciones (90–120 min) y llamadas telefónicas: así mantienes un cierre constante de 2 ventas cada 5 visitas.",
+                    color = TextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp
+                )
+            }
+        }
+    }
+}
+

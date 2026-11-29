@@ -332,7 +332,7 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("biz_pres_calculator_panel").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("biz_calc_monthly_total").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("biz_calc_monthly_total").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("biz_calc_category_rule").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_calc_to_signup").performScrollTo().performClick()
         composeTestRule.waitForIdle()
@@ -515,7 +515,7 @@ class BusinessGrowthAndDashboardTest {
     }
 
     @Test
-    fun `career enterprise component switches Medio Tiempo and Full Tiempo adjusts goals and saves`() {
+    fun `career enterprise component places controls above results selects rank hours and saves`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val country = PsaCountryRegistry.defaultCountry()
         val pricing = PsaCountryRegistry.defaultPricingForCountry(country.code)
@@ -543,50 +543,39 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("career_enterprise_component").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("career_award_card_pb_600").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("career_enterprise_rank_CE").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("career_controls_card").assertIsDisplayed()
+        val controlsY = composeTestRule.onNodeWithTag("career_controls_card").fetchSemanticsNode().positionInRoot.y
+        val resultY = composeTestRule.onNodeWithTag("career_result_card").fetchSemanticsNode().positionInRoot.y
+        assertTrue(controlsY < resultY)
+        composeTestRule.onNodeWithTag("career_result_card").performScrollTo().assertIsDisplayed()
+
+        // Removed confusing PB awards and verbose weekly stepper section
+        composeTestRule.onNodeWithTag("career_award_card_pb_600").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("goal_val_demos").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("weekly_plan_interactive_section").assertDoesNotExist()
+
+        // Select category CE, 8h/day, and 6 active days at top controls
+        composeTestRule.onNodeWithTag("calc_rank_chip_CE").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("hours_preset_8").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("weekly_days_6").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        // Default Half Time goals: 4 Demos, 2 PNs
-        composeTestRule.onNodeWithTag("goal_val_demos").performScrollTo().assertTextEquals("4")
-        composeTestRule.onNodeWithTag("goal_val_pns").performScrollTo().assertTextEquals("2")
-
-        // Switch to Full Time -> official 6 Demos, 5 PNs
-        composeTestRule.onNodeWithTag("weekly_plan_toggle_full_time").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("goal_val_demos").performScrollTo().assertTextEquals("6")
-        composeTestRule.onNodeWithTag("goal_val_pns").performScrollTo().assertTextEquals("5")
-
-        // Switch back to Medio Tiempo and customize Demos & PNs
-        composeTestRule.onNodeWithTag("weekly_plan_toggle_half_time").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("goal_inc_demos").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("goal_inc_pns").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("goal_val_demos").performScrollTo().assertTextEquals("5")
-        composeTestRule.onNodeWithTag("goal_val_pns").performScrollTo().assertTextEquals("3")
+        composeTestRule.onNodeWithTag("hours_val_text").performScrollTo().assertTextEquals("8h")
+        composeTestRule.onNodeWithTag("biz_calc_monthly_total").performScrollTo().assertIsDisplayed()
 
         // Save plan & confirm SharedPreferences persistence
         composeTestRule.onNodeWithTag("btn_save_weekly_plan").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("weekly_plan_saved_banner").performScrollTo().assertIsDisplayed()
 
-        assertEquals(WeeklyPlanMode.HALF_TIME, lastSavedPlan?.mode)
-        assertEquals(5, lastSavedPlan?.demosPerWeek)
-        assertEquals(3, lastSavedPlan?.pnsPerWeek)
         assertEquals(CareerRankId.CE, lastSavedPlan?.targetRank)
+        assertEquals(8, lastSavedPlan?.dailyHours)
+        assertEquals(6, lastSavedPlan?.activeDaysPerWeek)
 
         val persisted = WeeklyProspectingPlanState.loadFromPrefs(context)
-        assertEquals(5, persisted.demosPerWeek)
-        assertEquals(3, persisted.pnsPerWeek)
         assertEquals(CareerRankId.CE, persisted.targetRank)
-
-        // Reset restores official Medio Tiempo defaults (4 Demos, 2 PNs)
-        composeTestRule.onNodeWithTag("btn_reset_weekly_goals").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("goal_val_demos").performScrollTo().assertTextEquals("4")
-        composeTestRule.onNodeWithTag("goal_val_pns").performScrollTo().assertTextEquals("2")
+        assertEquals(8, persisted.dailyHours)
+        assertEquals(6, persisted.activeDaysPerWeek)
 
         // WhatsApp share button is present
         composeTestRule.onNodeWithTag("btn_share_weekly_plan_whatsapp").performScrollTo().assertIsDisplayed()
@@ -742,7 +731,7 @@ class BusinessGrowthAndDashboardTest {
     }
 
     @Test
-    fun `career enterprise component switches daily hours presets, updates study checklist, and displays realistic funnel`() {
+    fun `career enterprise component displays realistic funnel, interactive roadmap de ascenso, and concise study tip`() {
         val country = PsaCountryRegistry.defaultCountry()
         val pricing = PsaCountryRegistry.defaultPricingForCountry(country.code)
 
@@ -771,19 +760,28 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.onNodeWithTag("realistic_funnel_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("hourly_realistic_income").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("check_study_purifiers").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("check_practice_demo").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("check_practice_calls").performScrollTo().performClick()
+        // Roadmap de Ascenso PSA with progress bar, ranks, and scalable tier
+        composeTestRule.onNodeWithTag("career_roadmap_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("roadmap_progress_bar").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("roadmap_current_rank_D").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("roadmap_target_rank_CE").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("roadmap_tier_ACELERADO").performScrollTo().performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("roadmap_ascension_eta").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("study_checklist_progress_badge").performScrollTo().assertTextEquals("3/3 hoy")
+        // Concise study tip replaces long checklist inside presentation Step 2
+        composeTestRule.onNodeWithTag("biz_study_tip_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_study_checklist_card").assertDoesNotExist()
     }
 
     @Test
-    fun `activatable Agenda planner toggles open, tracks daily contacts and study, and applies scalable ascension plan`() {
+    fun `activatable Agenda planner recalculates daily plan on hour presets, saves locally, and shares WhatsApp team summary`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val country = PsaCountryRegistry.defaultCountry()
         val pricing = PsaCountryRegistry.defaultPricingForCountry(country.code)
         var latestState: WeeklyProspectingPlanState? = null
+        var savedState: WeeklyProspectingPlanState? = null
+        var sharedTeamMessage = ""
 
         composeTestRule.setContent {
             MyApplicationTheme {
@@ -796,9 +794,16 @@ class BusinessGrowthAndDashboardTest {
                         activeCountry = country,
                         bookedVisitsThisWeek = 3,
                         planState = planState,
+                        sellerName = "Leo",
                         onPlanStateChange = {
                             planState = it
                             latestState = it
+                        },
+                        onSavePlan = { saved ->
+                            savedState = saved
+                        },
+                        onShareTeamPlan = { msg ->
+                            sharedTeamMessage = msg
                         }
                     )
                 }
@@ -810,8 +815,23 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.onNodeWithTag("agenda_planner_toggle_switch").performClick()
         composeTestRule.waitForIdle()
 
+        // Selecting 2h preset recalculates daily work plan automatically
+        composeTestRule.onNodeWithTag("hours_preset_2").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        val twoHourDailyCloses = latestState?.closesPerWeek ?: 0
+        val twoHourDailyDemos = latestState?.demosPerWeek ?: 0
+
+        // Switching to 8h preset boosts recalculated daily/weekly plan automatically
+        composeTestRule.onNodeWithTag("hours_preset_8").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hours_val_text").performScrollTo().assertTextEquals("8h")
+        assertTrue((latestState?.closesPerWeek ?: 0) > twoHourDailyCloses)
+        assertTrue((latestState?.demosPerWeek ?: 0) > twoHourDailyDemos)
+
+        composeTestRule.onNodeWithTag("agenda_recalculated_plan_box").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("agenda_daily_contacts_badge").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("agenda_ascension_plan_card").performScrollTo().assertIsDisplayed()
+
         composeTestRule.onNodeWithTag("agenda_target_rank_CE").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("agenda_tier_ACELERADO").performScrollTo().performClick()
         composeTestRule.waitForIdle()
@@ -820,8 +840,29 @@ class BusinessGrowthAndDashboardTest {
         composeTestRule.onNodeWithTag("agenda_apply_ascension_btn").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(latestState?.agendaPlannerEnabled == true)
-        assertEquals(CareerRankId.CE, latestState?.targetRank)
-        assertEquals(ScalableGoalTier.ACELERADO, latestState?.scalableTier)
+        // Save locally & verify SharedPreferences persistence
+        composeTestRule.onNodeWithTag("agenda_save_plan_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_plan_saved_banner").performScrollTo().assertIsDisplayed()
+
+        assertTrue(savedState?.agendaPlannerEnabled == true)
+        assertEquals(CareerRankId.CE, savedState?.targetRank)
+        assertEquals(ScalableGoalTier.ACELERADO, savedState?.scalableTier)
+
+        val persisted = WeeklyProspectingPlanState.loadFromPrefs(context)
+        assertEquals(CareerRankId.CE, persisted.targetRank)
+        assertEquals(ScalableGoalTier.ACELERADO, persisted.scalableTier)
+        assertEquals(8, persisted.dailyHours)
+
+        // Share team summary via WhatsApp
+        composeTestRule.onNodeWithTag("agenda_share_whatsapp_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(sharedTeamMessage.contains("METAS ESCALABLES"))
+        assertTrue(sharedTeamMessage.contains("Acelerado"))
+        assertTrue(sharedTeamMessage.contains("8h/día"))
+        assertTrue(sharedTeamMessage.contains("90–120 min"))
+        assertTrue(sharedTeamMessage.contains("CE"))
+        assertTrue(sharedTeamMessage.contains("Leo"))
     }
 }

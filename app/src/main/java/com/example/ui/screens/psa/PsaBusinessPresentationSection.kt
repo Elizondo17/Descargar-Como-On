@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GroupAdd
@@ -51,8 +50,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,7 +94,6 @@ import com.example.util.PresentationBlock
 import com.example.util.PsaCountryConfig
 import com.example.util.PsaCountryRegistry
 import com.example.util.WeeklyProspectingPlanState
-import kotlin.math.roundToInt
 
 private enum class PresentationStep(val index: Int, val label: String) {
     SLIDES(0, "1. Diapositivas"),
@@ -188,26 +184,7 @@ fun PsaBusinessPresentationSection(
     }
 
     // Interactive Earnings & Commissions Calculator state (Step 2 - Category locked, no manual % sliders)
-    val sampleProducts = remember(pricingConfig) {
-        pricingConfig.getAllPurifiers().take(4)
-    }
     var monthlyPersonalUnits by remember { mutableIntStateOf((weeklyPlanState.closesPerWeek * 4).coerceIn(1, 30)) }
-
-    val categoryEarnings = remember(
-        pricingConfig,
-        activeCountry,
-        weeklyPlanState.targetRank,
-        weeklyPlanState.selectedReferencePurifierId,
-        monthlyPersonalUnits
-    ) {
-        BusinessPresentationEngine.calculateCategoryEarnings(
-            pricingConfig = pricingConfig,
-            activeCountry = activeCountry,
-            rank = weeklyPlanState.targetRank,
-            referencePurifierId = weeklyPlanState.selectedReferencePurifierId,
-            monthlyPersonalUnits = monthlyPersonalUnits
-        )
-    }
 
     // Step 3 Optional App Trial State (Fixed 5-day initial app trial; admin can extend later)
     var wantsAppTrialNow by remember(activeInvite?.id) { mutableStateOf(true) }
@@ -599,187 +576,25 @@ fun PsaBusinessPresentationSection(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.testTag("biz_pres_calculator_panel")
                         ) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = SlateCard),
-                                border = BorderStroke(1.5.dp, EmeraldSuccess.copy(alpha = 0.55f)),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Icon(Icons.Default.AttachMoney, contentDescription = null, tint = EmeraldSuccess)
-                                        Text(
-                                            text = "Proyección por Categoría ${weeklyPlanState.targetRank.code.uppercase()} (${activeCountry.currencyCode})",
-                                            color = EmeraldSuccess,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                    Text(
-                                        text = currencyFormat.format(categoryEarnings.totalMonthlyIncome),
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 26.sp,
-                                        modifier = Modifier.testTag("biz_calc_monthly_total")
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        CalcSubKpi(
-                                            label = "Venta Directa (${weeklyPlanState.targetRank.code})",
-                                            value = currencyFormat.format(categoryEarnings.directMonthlyEarnings),
-                                            accent = PsaCyanGlow,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        CalcSubKpi(
-                                            label = "Bono / Red (${weeklyPlanState.targetRank.code})",
-                                            value = currencyFormat.format(categoryEarnings.teamMonthlyBonus),
-                                            accent = PurpleNeon,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    Surface(
-                                        color = SlateBackground,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, SlateCardBorder),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text("Proyección Anual (12 meses)", color = TextSecondary, fontSize = 12.sp)
-                                            Text(
-                                                text = currencyFormat.format(categoryEarnings.totalAnnualProjection),
-                                                color = EmeraldSuccess,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.5.sp
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = categoryEarnings.categoryRuleSummary,
-                                        color = TextSecondary,
-                                        fontSize = 11.5.sp,
-                                        modifier = Modifier.testTag("biz_calc_category_rule")
-                                    )
-                                }
-                            }
-
                             PsaCareerEnterpriseComponent(
                                 pricingConfig = pricingConfig,
                                 activeCountry = activeCountry,
                                 planState = weeklyPlanState,
                                 sellerName = sellerDisplayName,
+                                monthlyPersonalUnits = monthlyPersonalUnits,
+                                onMonthlyPersonalUnitsChange = { monthlyPersonalUnits = it },
                                 onPlanStateChange = { updated ->
                                     updateWeeklyPlan(updated)
-                                    monthlyPersonalUnits = (updated.closesPerWeek * 4).coerceIn(1, 30)
                                 },
                                 onSavePlan = { saved ->
                                     WeeklyProspectingPlanState.saveToPrefs(context, saved)
                                     Toast.makeText(
                                         context,
-                                        "Plan semanal (${saved.mode.label}) guardado",
+                                        "Plan (${saved.targetRank.code} • ${saved.dailyHours}h/día) guardado",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
                             )
-
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = SlateCard),
-                                border = BorderStroke(1.dp, SlateCardBorder),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "Categoría en Carrera PSA (define margen y bono de red)",
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        CareerRankId.entries.forEach { rank ->
-                                            val selected = weeklyPlanState.targetRank == rank
-                                            FilterChip(
-                                                selected = selected,
-                                                onClick = {
-                                                    updateWeeklyPlan(weeklyPlanState.copy(targetRank = rank))
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = "${rank.code} • ${rank.title}",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                                    )
-                                                },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = PurpleNeon.copy(alpha = 0.24f),
-                                                    selectedLabelColor = PurpleNeon
-                                                ),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("calc_rank_chip_${rank.code}")
-                                            )
-                                        }
-                                    }
-
-                                    Text("Equipo de referencia del catálogo", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        sampleProducts.forEach { model ->
-                                            FilterChip(
-                                                selected = weeklyPlanState.selectedReferencePurifierId == model.id,
-                                                onClick = {
-                                                    updateWeeklyPlan(weeklyPlanState.copy(selectedReferencePurifierId = model.id))
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = model.name.replace("PSA ", "").take(18),
-                                                        fontSize = 11.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                },
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Column {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Tus ventas personales mensuales", color = TextSecondary, fontSize = 12.5.sp)
-                                            Text("$monthlyPersonalUnits unidades (${currencyFormat.format(categoryEarnings.directUnitProfit)} c/u)", color = PsaCyanGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                        }
-                                        Slider(
-                                            value = monthlyPersonalUnits.toFloat(),
-                                            onValueChange = { monthlyPersonalUnits = it.roundToInt().coerceIn(1, 30) },
-                                            valueRange = 1f..30f,
-                                            colors = SliderDefaults.colors(thumbColor = PsaCyanGlow, activeTrackColor = PsaCyanPrimary)
-                                        )
-                                    }
-
-                                    Text(
-                                        text = "Cifras calculadas exclusivamente según tu categoría (${weeklyPlanState.targetRank.code}) y el catálogo cargado en ${activeCountry.currencyCode}.",
-                                        color = TextMuted,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
 
                             Button(
                                 onClick = { openQuickSignupWithSummary() },
@@ -1169,31 +984,5 @@ fun PsaBusinessPresentationSection(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
-    }
-}
-
-@Composable
-private fun CalcSubKpi(
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SlateBackground)
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Text(text = label, color = TextSecondary, fontSize = 11.sp)
-        Text(
-            text = value,
-            color = accent,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

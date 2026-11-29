@@ -425,7 +425,8 @@ data class RealisticFunnelProjection(
     val realisticMonthlyTotalWithRankBonus: Double,
     val realisticAnnualTotalWithRankBonus: Double,
     val isGoalAlignedWithHours: Boolean,
-    val hoursGapNote: String
+    val hoursGapNote: String,
+    val demoDurationLabel: String = "90 a 120 min por demostración"
 )
 
 data class AscensionMilestoneStep(
@@ -448,6 +449,7 @@ data class CategoryAscensionPlan(
     val weeklyFollowUpsNeeded: Int,
     val projectedMonthlyIncomeAtTarget: Double,
     val targetAwardAmount: Double,
+    val ladderProgressFraction: Float,
     val steps: List<AscensionMilestoneStep>
 )
 
@@ -1077,10 +1079,10 @@ object BusinessPresentationEngine {
         val dailyAnsweredExpected = answeredNeeded.toDouble() / safeDays
         val dailyVisitsExpected = visitsNeeded.toDouble() / safeDays
 
-        // Tiempo operativo realista: 1.5h por visita/demo + ~2 min por contacto/llamada/seguimiento
-        val requiredFieldHours = (visitsNeeded * 1.5) + (contactsNeeded * (2.0 / 60.0))
+        // Tiempo operativo realista: cada demostración dura entre 90 y 120 min (~1.75h promedio) + ~2 min por contacto/llamada
+        val requiredFieldHours = (visitsNeeded * 1.75) + (contactsNeeded * (2.0 / 60.0))
 
-        // Capacidad real segun horas netas de campo: 1 ciclo completo (30 contactos, 5 visitas, 2 cierres) = ~10h netas
+        // Capacidad real segun horas netas de campo: 1 ciclo completo (30 contactos + 5 visitas de 90-120 min -> 2 cierres) = ~10.0h netas
         val cyclesPerWeek = weeklyNetFieldHours / 10.0
         val capacityWeeklyContacts = max(5, (cyclesPerWeek * 30.0).roundToInt())
         val capacityDailyContacts = max(1, ceil(capacityWeeklyContacts.toDouble() / safeDays).toInt())
@@ -1099,10 +1101,10 @@ object BusinessPresentationEngine {
 
         val isAligned = requiredFieldHours <= (weeklyNetFieldHours + 1.5)
         val hoursGapNote = if (isAligned) {
-            "Tu meta de $goalCloses ventas/sem ($visitsNeeded visitas y $dailyContactsNeeded contactos/día) encaja en tus ${safeHours}h diarias descontando ${safeStudyMins}m/día de estudio y práctica."
+            "Con ${safeHours}h/día puedes realizar demos de 90–120 min, hacer $dailyContactsNeeded contactos/día y alcanzar tus $goalCloses cierres/sem."
         } else {
             val recommendedDailyHrs = ceil((requiredFieldHours + weeklyStudyHours) / safeDays).toInt().coerceAtMost(10)
-            "Para $goalCloses ventas/sem al 40% de cierre necesitas ~$visitsNeeded visitas ($dailyContactsNeeded contactos/día ≈ ${"%.1f".format(requiredFieldHours)}h netas). Sube a ~${recommendedDailyHrs}h/día o ajusta la meta a tus ${safeHours}h (${capacityWeeklyCloses} venta/sem realista)."
+            "Cada demo dura 90–120 min: para $goalCloses ventas/sem ($visitsNeeded visitas y $dailyContactsNeeded contactos/día) se requieren ~${"%.1f".format(requiredFieldHours)}h netas. Sube a ~${recommendedDailyHrs}h/día o ajusta a tu ritmo de ${safeHours}h (${capacityWeeklyCloses} venta/sem)."
         }
 
         return RealisticFunnelProjection(
@@ -1130,7 +1132,8 @@ object BusinessPresentationEngine {
             realisticMonthlyTotalWithRankBonus = catEarnings.totalMonthlyIncome,
             realisticAnnualTotalWithRankBonus = catEarnings.totalAnnualProjection,
             isGoalAlignedWithHours = isAligned,
-            hoursGapNote = hoursGapNote
+            hoursGapNote = hoursGapNote,
+            demoDurationLabel = "90 a 120 min por demostración"
         )
     }
 
@@ -1210,23 +1213,26 @@ object BusinessPresentationEngine {
         val steps = listOf(
             AscensionMilestoneStep(
                 stepNumber = 1,
-                title = "Escalón 1 • Ritmo Diario de Prospección",
-                metricLine = "$dailyContactsNeeded contactos/día → $weeklyDemosNeeded visitas/sem",
-                detail = "Sostiene ~$baseWeeklyCloses ventas/sem al 40% de cierre con ${planState.dailyHours}h/día (${planState.activeDaysPerWeek} días/sem) + ${planState.dailyStudyMinutes}m/día de estudio."
+                title = "Hito 1 • Ritmo de Visitas (90–120 min c/u)",
+                metricLine = "$dailyContactsNeeded contactos/día → $weeklyDemosNeeded demos/sem (~$baseWeeklyCloses ventas/sem)",
+                detail = "Cada demostración presencial dura entre 90 y 120 min. Con ${planState.dailyHours}h/día mantienes el flujo constante de 30 contactos → 2 ventas."
             ),
             AscensionMilestoneStep(
                 stepNumber = 2,
-                title = "Escalón 2 • Desarrollo de Equipo (${effectiveTarget.code})",
-                metricLine = "$weeklyPnsNeeded PNs/sem + $weeklyFollowUpsNeeded seguimientos/sem",
-                detail = "Construye la estructura requerida para ${effectiveTarget.title} (${effectiveTarget.teamSizeLabel})."
+                title = "Hito 2 • Formación de Equipo (${effectiveTarget.code.uppercase()})",
+                metricLine = "$weeklyPnsNeeded presentaciones del negocio/sem (${effectiveTarget.teamSizeLabel})",
+                detail = "Invita a personas interesadas en generar ingresos propios para construir la estructura de ${effectiveTarget.title}."
             ),
             AscensionMilestoneStep(
                 stepNumber = 3,
-                title = "Escalón 3 • Calificación y Premio ${effectiveTarget.code}",
-                metricLine = "${summary.targetAward.pbPoints} PB • Plazo estimado ~$estimatedMonths ${if (estimatedMonths == 1) "mes" else "meses"}",
-                detail = "Combina venta directa calificada y bono de red al consolidar ${effectiveTarget.title}."
+                title = "Hito 3 • Consolidar Categoría ${effectiveTarget.title}",
+                metricLine = "Plazo estimado: ~$estimatedMonths ${if (estimatedMonths == 1) "mes" else "meses"} (~$estimatedWeeks sem)",
+                detail = "Al sostener tus ventas mensuales y tu red activa alcanzas ${effectiveTarget.title}, sumando margen comercial y bonos de equipo."
             )
         )
+
+        val ladderFraction = ((effectiveCurrent.ordinal + 1).toFloat() / orderedRanks.size.toFloat())
+            .coerceIn(0.14f, 1.0f)
 
         return CategoryAscensionPlan(
             currentRank = effectiveCurrent,
@@ -1241,6 +1247,7 @@ object BusinessPresentationEngine {
             weeklyFollowUpsNeeded = weeklyFollowUpsNeeded,
             projectedMonthlyIncomeAtTarget = targetCatEarnings.totalMonthlyIncome,
             targetAwardAmount = summary.targetAward.calculatedAmount,
+            ladderProgressFraction = ladderFraction,
             steps = steps
         )
     }
@@ -1255,32 +1262,56 @@ object BusinessPresentationEngine {
         val currency = { amount: Double -> PsaCountryRegistry.formatCurrency(amount, activeCountry) }
         val signature = sellerName.trim().ifBlank { "Mi Plan PSA" }
         return buildString {
-            append("*PLAN DE CARRERA Y METAS SEMANALES PSA*\n")
+            append("*PLAN DE CARRERA Y METAS PSA*\n")
             append("(${activeCountry.flag} ${activeCountry.name} • Catálogo ${activeCountry.currencyCode})\n\n")
             append("🏆 *Categoría objetivo:* ${planState.targetRank.code.uppercase(Locale.ROOT)} - ${planState.targetRank.title}\n")
-            append("🎯 *Premio objetivo:* ${summary.targetAward.awardTitle} (${currency(summary.targetAward.calculatedAmount)})\n")
             append("💧 *Equipo de referencia:* ${summary.referencePurifierName} (${currency(summary.referenceUnitPrice)})\n\n")
-            append("🗓️ *Dedicación y Rutina Diaria:*\n")
+            append("🗓️ *Forma de Trabajar:*\n")
             append("• Modalidad: ${planState.mode.label} (${planState.dailyHours}h/día • ${planState.activeDaysPerWeek} días/sem)\n")
-            append("• Estudio y práctica diaria: ${planState.dailyStudyMinutes} min/día (purificadores, demos y llamadas)\n")
-            append("• Franja horaria: ${planState.selectedScheduleSlot}\n\n")
-            append("📋 *Metas semanales y Embudo Realista (30→10→5→2):*\n")
+            append("• Demostraciones: ${planState.demosPerWeek}/sem (90 a 120 min c/u)\n")
+            append("• Tip diario: estudiar purificadores + practicar demos y llamadas\n\n")
+            append("📋 *Embudo Realista (30→10→5→2):*\n")
             if (funnel != null) {
-                append("• Contactos/llamadas diarios necesarios: ${funnel.goalDailyContactsNeeded}/día (${funnel.goalWeeklyContactsNeeded}/sem)\n")
+                append("• Contactos/llamadas diarios: ${funnel.goalDailyContactsNeeded}/día (${funnel.goalWeeklyContactsNeeded}/sem)\n")
                 append("• Visitas/Demos necesarias (40% cierre): ${funnel.goalWeeklyVisitsNeeded}/sem\n")
             }
-            append("• Demostraciones: ${planState.demosPerWeek}\n")
-            append("• Cierres: ${planState.closesPerWeek}\n")
-            append("• Presentaciones del Negocio (PN): ${planState.pnsPerWeek}\n")
-            append("• Seguimientos: ${planState.followUpsPerWeek}\n")
-            append("• Total acciones semanales: ${summary.weeklyTotalActions}\n\n")
+            append("• Ventas proyectadas/mes: ${planState.closesPerWeek * 4}\n\n")
             append("💰 *Proyección estimada:*\n")
             if (funnel != null) {
                 append("• Ingreso mensual realista según ${planState.dailyHours}h/día: ${currency(funnel.realisticMonthlyTotalWithRankBonus)}\n")
             }
             append("• Ingreso mensual personal: ${currency(summary.projectedMonthlyPersonalIncome)}\n")
-            append("• Ingreso mensual por categoría (${planState.targetRank.code}): ${currency(summary.targetAward.monthlyRankIncome)}\n")
-            append("• Tiempo estimado a la meta: ~${summary.estimatedMonthsToTargetRank} ${if (summary.estimatedMonthsToTargetRank == 1) "mes" else "meses"}\n\n")
+            append("• Ingreso por red (${planState.targetRank.code}): ${currency(summary.targetAward.monthlyRankIncome)}\n")
+            append("• Tiempo estimado de ascenso: ~${summary.estimatedMonthsToTargetRank} ${if (summary.estimatedMonthsToTargetRank == 1) "mes" else "meses"}\n\n")
+            append("— $signature")
+        }.trim()
+    }
+
+    fun buildAgendaTeamPlanWhatsAppMessage(
+        planState: WeeklyProspectingPlanState,
+        funnel: RealisticFunnelProjection,
+        ascensionPlan: CategoryAscensionPlan,
+        bookedVisitsThisWeek: Int,
+        activeCountry: PsaCountryConfig,
+        sellerName: String = ""
+    ): String {
+        val currency = { amount: Double -> PsaCountryRegistry.formatCurrency(amount, activeCountry) }
+        val signature = sellerName.trim().ifBlank { "Equipo PSA" }
+        return buildString {
+            append("*PLAN DE METAS ESCALABLES EN AGENDA PSA*\n")
+            append("(${activeCountry.flag} ${activeCountry.name} • ${activeCountry.currencyCode})\n\n")
+            append("🎯 *Meta Escalable:* ${ascensionPlan.scalableTier.label} (${ascensionPlan.scalableTier.subtitle})\n")
+            append("🏆 *Ascenso:* ${ascensionPlan.currentRank.code.uppercase(Locale.ROOT)} (${ascensionPlan.currentRank.title}) → ${ascensionPlan.targetRank.code.uppercase(Locale.ROOT)} (${ascensionPlan.targetRank.title})\n")
+            append("⏱️ *Dedicación:* ${planState.dailyHours}h/día • ${planState.activeDaysPerWeek} días/sem\n\n")
+            append("📋 *Plan Diario Recalculado (Embudo 30→10→5→2):*\n")
+            append("• Contactos/llamadas diarios: ${funnel.goalDailyContactsNeeded}/día (${funnel.goalWeeklyContactsNeeded}/sem)\n")
+            append("• Visitas/Demos por semana: ${funnel.goalWeeklyVisitsNeeded} (90–120 min c/u)\n")
+            append("• Cierres esperados: ${funnel.goalWeeklyCloses}/sem (${funnel.capacityMonthlyCloses}/mes)\n")
+            append("• Presentaciones de Negocio (PN): ${ascensionPlan.weeklyPnsNeeded}/sem\n")
+            append("• Estudio y práctica diaria: ${planState.dailyStudyMinutes} min/día (${planState.studyChecklistCompletedCount}/3 completado hoy)\n\n")
+            append("📅 *Progreso actual en Agenda:* $bookedVisitsThisWeek/${funnel.goalWeeklyVisitsNeeded} visitas agendadas esta semana\n")
+            append("🚀 *Tiempo estimado de ascenso:* ~${ascensionPlan.estimatedMonths} ${if (ascensionPlan.estimatedMonths == 1) "mes" else "meses"} (~${ascensionPlan.estimatedWeeks} semanas)\n")
+            append("💰 *Ingreso proyectado en ${ascensionPlan.targetRank.code.uppercase(Locale.ROOT)}:* ${currency(ascensionPlan.projectedMonthlyIncomeAtTarget)}/mes\n\n")
             append("— $signature")
         }.trim()
     }
